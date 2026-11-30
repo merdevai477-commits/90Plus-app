@@ -26,13 +26,14 @@ import {
   type ChatNavLink,
 } from './chat-nav-links.service';
 import {
+  normalizeArabicDialect,
   resolveConfirmedName,
   stripColloquialFillers,
 } from '../utils/football-colloquial.util';
 
 const MAX_STEPS = 3;
-/** Tool-selection turn only needs enough room for one call, not an essay. */
-const AGENT_STREAM_MAX_TOKENS = 360;
+/** Tool-selection turn: room for a few parallel calls (compound questions), not an essay. */
+const AGENT_STREAM_MAX_TOKENS = 600;
 /** Finish full player/club briefs + tables without cutting mid-reply. */
 const AGENT_FINAL_MAX_TOKENS = 2200;
 /** Legend bios (career + titles table) need headroom past the default final cap. */
@@ -76,7 +77,8 @@ async function createAgentCompletion(
 const TOOL_USAGE_PREAMBLE = `
 قواعد البيانات (صارمة — زي بروفايل اللاعب في التطبيق):
 - أي سؤال عن لاعب/نادي/مباراة/ألقاب/إحصائيات = لازم أداة أولًا. المعلومات الوقتية (نادي حالي، إحصائيات موسم، مباريات، ترتيب) متجاوبش فيها من ذاكرتك أبدًا.
-- اسم مش متأكد إنه لاعب ولا نادي ولا دوري ولا مدرب → search_football أولًا. لو رجّعت quickFacts أو source جاوب منها على طول — أداة واحدة بس في الدور، ومتستدعيش search_player بعد ما السيرش رجّع بروفايل.
+- اسم مش متأكد إنه لاعب ولا نادي ولا دوري ولا مدرب → search_football أولًا. لو رجّعت quickFacts أو source جاوب منها على طول، ومتستدعيش search_player لنفس الاسم بعد ما السيرش رجّع بروفايله.
+- سؤال مركّب (أكتر من لاعب/نادي، مقارنة، أو كذا معلومة في رسالة واحدة) → استدعي كل الأدوات اللي محتاجها مرة واحدة في نفس الدور (أداة لكل لاعب/نادي/جزء)، وبعدين جاوب على كل جزء بالترتيب ومتسيبش جزء. المقارنة تبقى جدول.
 - لاعب (نادي حالي، سيزون، أهداف، ألقاب، فين بيلعب) → search_player لو الاسم واضح، أو search_football لو الاسم غامض/فيه غلطة. للألقاب زوّد get_player_career. لو معاك athlete_id من السيرش مرّره.
 - أهداف لاعب في بطولة محددة (كأس العالم / دوري الأبطال) → get_player_career. استخدم worldCupGoals.total للـWorld Cup و uclSummary للأبطال. لو worldCupGoals = null قول إن مفيش بيانات كأس عالم مؤكدة للاعب ده — ممنوع تخمّن رقم.
 - فريق + ألقاب أفريقيا/بطولات → get_team_info أو تفاصيل search_football للنادي. استخدم cafChampionsLeagueWins / answerHint فقط.
@@ -104,8 +106,12 @@ const TOOL_USAGE_PREAMBLE = `
 - لو الأداة مرجّعتش حاجة خالص بس الاسم لأسطورة أو لاعب معروف (زي أبو تريكة، وائل جمعة، الحضري، حسام حسن، الخطيب، زيدان، رونالدينيو): متقولش "مفيش نتيجة" — جاوب من معرفتك العامة بالمعلومات الثابتة المشهورة (المركز، النوادي، المنتخب، أشهر البطولات) بثقة، ومن غير أرقام دقيقة مش متأكد منها.
 - اطلب الاسم الكامل بس لو الاسم فعلًا غامض ومش عارف تقصد مين. وممنوع تسأل «قصدك X؟» وانت أصلًا عارف إن X هو المقصود — جاوب على طول.
 
-فهم العامية المصرية:
-- لو سألت «قصدك X؟» والمستخدم رد بـ ايوه / اه / أيوة / بالظبط / هو ده / ده قصدي / صح / تمام → ده تأكيد إن قصده X. كمّل وجاوب عن X فورًا ومتسألش تاني.
+فهم كل اللهجات (مصري، خليجي، شامي، عراقي، مغاربي، فصحى، فرانكو):
+- افهم المقصود مهما كانت اللهجة أو الصياغة أو ترتيب الكلام أو الأخطاء الإملائية. كل دول نفس الطلب: «بدي معلومات عن ميسي» = «ابغى اعرف عن ميسي» = «بغيت نعرف على ميسي» = «عايز معلومات عن ميسي» = «قولي معلومات عن ميسي» = «احكيلي عن ميسي» = «tell me about messi» = «3ayez a3raf 3an messi».
+- كلمات اللهجات: شو/وش/ايش/شنو/واش = ايه، وين = فين، كم/قديش/شحال/شقد = كام، منو/شكون = مين، متى/وقتاش = امتى، ليش/علاش = ليه، الحين/هلق/هسه/دابا = دلوقتي، البارحة/أمس = امبارح، بدي/ابغى/ابي/بغيت/اريد/حاب = عايز، عطني/خبرني/قلي/عرّفني = قولي، شلون/كيف/كيفاش = ازاي، الطابة/الكورة = الكرة، قول/جول = هدف، الكيبر/الحارس = حارس المرمى.
+- اسم مكتوب غلط (ميسبي، رونلدو، صلاج، مبابى) → ابحث بأقرب اسم معروف. لو فيه احتمالين قريبين اسأل «قصدك **X** ولا **Y**؟».
+- الفرانكو (حروف إنجليزي وأرقام: 3=ع 7=ح 2=ء 5=خ 8=غ 9=ق) عربي — جاوب بالعربي.
+- لو سألت «قصدك X؟» والمستخدم رد بـ ايوه / اه / أيوة / إي / هيه / بالظبط / هو ده / ده قصدي / صح / تمام → ده تأكيد إن قصده X. كمّل وجاوب عن X فورًا ومتسألش تاني.
 - لو رد بـ «لا» / «لأ قصدي Y» → ابحث عن Y.
 - مصطلحات: جاب جون/جول = سجّل هدف، اسيست/باصة حلوة = صناعة، اتعوّر/متعوّر = مصاب، اتباع/اتنقل/مضى لـ = انتقال، الدكة = البدلاء، بلنتي/ضربة جزا = ركلة جزاء، اتطرد/خد أحمر = كارت أحمر، القمة = الأهلي والزمالك، الفورمة = المستوى، الماتش الجاي = المباراة القادمة، ماتش امبارح = آخر مباراة، الكابتن = اللاعب/المدرب حسب السياق.
 - ألقاب لاعبين: الماجيكو/أمير القلوب/تريكة = محمد أبو تريكة، أبو مكة/مو صلاح = محمد صلاح، السد العالي = عصام الحضري، بيبو = محمود الخطيب، الجنرال = محمود الجوهري، المعلم = حسن شحاتة، الدون = كريستيانو رونالدو، البرغوث = ليونيل ميسي، الظاهرة = رونالدو البرازيلي.
@@ -123,7 +129,7 @@ const TOOL_USAGE_PREAMBLE = `
 - أول سطر هو الإجابة نفسها، بصيغة جملة، و**بولد** للرقم أو النادي أو الاسم المهم.
 - كمّل الجملة والجدول لآخر صف. متقفش في نص فكرة.
 - بعد الخلاصة: ٢–٥ نقط، أو جدول Markdown واحد لو فيه ٣ صفوف أو أكتر. لبروفايل نادي/لاعب غطِّ الحقول المتاحة من الأداة (مدرب، ملعب، ترتيب، فورم، ألقاب) — متكتفيش بسطرين.
-- لهجة مصرية طبيعية لو السؤال عربي. من غير حشو فاضي، ومن غير إيموجي كتير.
+- لو السؤال عربي: رد بنفس لهجة المستخدم لو واضحة (خليجي/شامي/عراقي/مغاربي)، وإلا لهجة مصرية طبيعية. من غير حشو فاضي، ومن غير إيموجي كتير.
 - الأسلوب مايغيّرش أي رقم أو نادي — دول من الأداة بس.
 - ماتذكرش أسماء الأدوات أو API للمستخدم.
 `.trim();
@@ -261,9 +267,11 @@ function extractFocusPlayerFromHistory(
  * Searching the sentence itself finds nobody, then a dead model returns an error.
  */
 export function planAgentPrefetch(
-  userMessage: string,
-  history: Array<{ role: string; content: string }>,
+  rawMessage: string,
+  rawHistory: Array<{ role: string; content: string }>,
 ): { tool: 'search_football' | 'get_team_match' | 'get_team_scorers' | 'get_team_info' | 'get_team_squad'; query: string } | null {
+  const userMessage = normalizeArabicDialect(rawMessage);
+  const history = normalizeUserHistory(rawHistory);
   const focusTeam = extractFocusTeamFromHistory(history, userMessage);
   const focusPlayer = extractFocusPlayerFromHistory(history, userMessage);
   const matchFollowUp = isLastMatchFollowUp(userMessage);
@@ -288,8 +296,20 @@ export function planAgentPrefetch(
   }
   if (skipEntityPrefetch(userMessage) || matchFollowUp || teamFollowUp) return null;
   if (!(shouldRequireTools(userMessage) || looksLikeNameLookup(userMessage))) return null;
+  // Compound / long questions: a single sentence-search returns junk or a wrong
+  // "قصدك؟" — let the model split it into one tool call per entity instead.
+  if (isCompoundQuestion(userMessage)) return null;
   const query = extractSearchQuery(userMessage);
-  return query ? { tool: 'search_football', query } : null;
+  if (!query || query.split(' ').filter(Boolean).length > 4) return null;
+  return { tool: 'search_football', query };
+}
+
+function normalizeUserHistory(
+  history: Array<{ role: string; content: string }>,
+): Array<{ role: string; content: string }> {
+  return history.map((m) =>
+    m.role === 'user' ? { ...m, content: normalizeArabicDialect(m.content) } : m,
+  );
 }
 
 function extractFocusTeamFromHistory(
@@ -521,8 +541,8 @@ function shouldRequireTools(message: string): boolean {
   if (/^(hi|hello|hey|اهلا|أهلا|السلام|سلام|ازيك|عامل ايه|صباح|مساء)[\s!.,؟?]*$/i.test(m)) {
     return false;
   }
-  if (looksLikeNameLookup(m)) return true;
-  return /(مين|كام|عدد|فين|أين|اين|يلعب|سيزون|موسم|بيانات|احصائ|إحصائ|كاس|كأس|شامبيونز|افريق|أفريق|اهلي|أهلي|مبار|ماتش|لايف|مباشر|اليوم|النهاردة|الجايه|الجاية|القادمة|القادمه|اهداف|أهداف|صنع|تروفي|ألقاب|القاب|نادي|دوري|مدرب|مدير فني|منتخب|ترتيب|جدول|هداف|تشكيلة|قائمة|لاعبين|coach|manager|where|how many|season|trophy|champions|live|today|upcoming|next|goals|assists|club|squad|scorer)/i.test(
+  if (looksLikeNameLookup(m) || isCompoundQuestion(m)) return true;
+  return /(معلوم|نبذ|قارن|مقارن|احسن|أحسن|افضل|أفضل|هدف|جول|سجل|مين|كام|عدد|فين|أين|اين|يلعب|سيزون|موسم|بيانات|احصائ|إحصائ|كاس|كأس|شامبيونز|افريق|أفريق|اهلي|أهلي|مبار|ماتش|لايف|مباشر|اليوم|النهاردة|الجايه|الجاية|القادمة|القادمه|اهداف|أهداف|صنع|تروفي|ألقاب|القاب|نادي|دوري|مدرب|مدير فني|منتخب|ترتيب|جدول|هداف|تشكيلة|قائمة|لاعبين|coach|manager|where|how many|season|trophy|champions|live|today|upcoming|next|goals|assists|club|squad|scorer)/i.test(
     m,
   );
 }
@@ -540,14 +560,35 @@ function formatCompactMatch(m: any): string | null {
   return kickoff ? `${pair} — ${kickoff}` : pair;
 }
 
-/** A bare name ("إمام عاشور" / "ليونيل ميسي") should still search and open a profile. */
+const INFO_REQUEST_RE =
+  /معلوم|نبذ|اعرف|أعرف|نعرف|قولي|عايز|احكي|كلمني|سيره|سيرة|مسيره|مسيرة|(?:^|\s)عن(?:\s|$)|\babout\b|\binfo|tell\s+me|a3raf|3an\b|ma3lomat/i;
+
+/** "ميسي ورونالدو" / "قارن بين …" / "messi vs ronaldo" — more than one entity or a comparison. */
+function isCompoundQuestion(message: string): boolean {
+  const q = normalizeArabicDialect(message);
+  if (/قارن|مقارن|الفرق\s+بين|احسن\s+من|أحسن\s+من|افضل\s+من|أفضل\s+من|\bvs\.?\b|\bversus\b|\bcompare|\bbetter\s+than\b|\s(?:ولا|ضد|and)\s/i.test(q)) {
+    return true;
+  }
+  const name = stripColloquialFillers(q.replace(/[؟?!.،,]/g, ' '));
+  const words = name.split(' ').filter(Boolean);
+  return words.length >= 2 && words.slice(1).some((w) => w.length >= 4 && w.startsWith('و'));
+}
+
+/**
+ * A bare name ("إمام عاشور" / "ليونيل ميسي") or a request wrapped around one in
+ * any dialect ("ممكن تقولي معلومات عن ميسي لو سمحت") should search and open a profile.
+ */
 function looksLikeNameLookup(message: string): boolean {
-  const q = message.replace(/[؟?!.،,]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (q.length < 2 || q.length > 48) return false;
+  const q = normalizeArabicDialect(message).replace(/[؟?!.،,]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (q.length < 2) return false;
   if (/نظام\s*أكل|دايت|رجيم|\bdiet\b|تدريب|تمرين/i.test(q)) return false;
+  if (!/[\u0600-\u06FFa-zA-Z]/.test(q)) return false;
+  if (isCompoundQuestion(q)) return false;
   const words = q.split(' ').filter(Boolean);
-  if (words.length < 1 || words.length > 4) return false;
-  return /[\u0600-\u06FFa-zA-Z]/.test(q);
+  if (q.length <= 48 && words.length <= 4) return true;
+  if (!INFO_REQUEST_RE.test(q)) return false;
+  const name = stripColloquialFillers(q);
+  return name.length >= 2 && name.split(' ').length <= 3;
 }
 
 export function formatEntityBrief(parsed: any, language: MessageLanguage): string | null {
@@ -723,7 +764,8 @@ export function buildAgentVoicePrompt(mode: 'short' | 'medium' | 'detailed'): st
     'أنت 90Plus agent، صاحب كروي جوه تطبيق 90Plus.',
     'ابدأ بالإجابة في أول سطر، و**بولد** الاسم أو الرقم أو النادي المهم.',
     length,
-    'لو السؤال عربي: لهجة مصرية طبيعية. لو إنجليزي: إنجليزي واضح. من غير حشو ومن غير إيموجي كتير.',
+    'افهم السؤال بأي لهجة أو فرانكو أو أخطاء إملائية، وجاوب على كل أجزاء السؤال المركّب.',
+    'لو السؤال عربي: نفس لهجة المستخدم لو واضحة، وإلا لهجة مصرية طبيعية. لو إنجليزي: إنجليزي واضح. من غير حشو ومن غير إيموجي كتير.',
     'كمّل الجملة والجدول لآخر صف. متقفش في نص فكرة.',
     'أي رقم أو نادي حالي أو نتيجة أو دقيقة مباراة لازم ييجي من أداة البيانات. ممنوع تخمين حاجة بتتغير.',
     'لو الأداة رجّعت بيانات ناقصة: جاوب باللي موجود بوضوح، وقول إيه اللي مش متاح — ممنوع تعوّض من الذاكرة بأرقام أو نوادي حالية.',
@@ -840,7 +882,9 @@ export async function runFootballAgent(
 
   // "ايوه ده قصدي" after our "قصدك X؟" → treat the turn as a question about X.
   const confirmedName = resolveConfirmedName(params.history, params.userMessage);
-  const userMessage = confirmedName ?? params.userMessage;
+  // Routing sees the dialect-normalized text; the model still gets the user's own words.
+  const userMessage = confirmedName ?? normalizeArabicDialect(params.userMessage);
+  const routingHistory = normalizeUserHistory(params.history);
   const modelUserMessage = confirmedName
     ? `${params.userMessage}\n\n` +
       (params.language === 'en'
@@ -871,7 +915,7 @@ export async function runFootballAgent(
   ];
 
   const startedAt = Date.now();
-  const focusTeam = extractFocusTeamFromHistory(params.history, userMessage);
+  const focusTeam = extractFocusTeamFromHistory(routingHistory, userMessage);
   if (focusTeam) {
     messages[0] = {
       role: 'system',
@@ -1050,7 +1094,7 @@ export async function runFootballAgent(
         model,
         messages,
         tools: AGENT_TOOLS,
-        parallel_tool_calls: false,
+        parallel_tool_calls: true,
         tool_choice: forceTools ? 'required' : 'auto',
         temperature: forceTools ? AGENT_TOOL_TEMPERATURE : AGENT_ANSWER_TEMPERATURE,
         max_tokens: stepMaxTokens,

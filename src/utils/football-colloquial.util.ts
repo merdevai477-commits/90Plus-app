@@ -87,8 +87,79 @@ export function resolveFootballAlias(query: string): string {
   return query;
 }
 
+/**
+ * Gulf / Levantine / Iraqi / Maghrebi / MSA words → the Egyptian form the
+ * router regexes understand. Must stay idempotent: no target appears as a source.
+ */
+const DIALECT_WORDS: Array<[string[], string]> = [
+  [['كم', 'قديش', 'قدّيش', 'شقد', 'شكد', 'شحال', 'قداش', 'بقداش', 'كمن'], 'كام'],
+  [['وين', 'وينه', 'وينو', 'اين', 'أين', 'فينه', 'فاين'], 'فين'],
+  [['شو', 'شوو', 'وش', 'وشو', 'ايش', 'إيش', 'شنو', 'شنهو', 'شنهي', 'اش', 'واش', 'ماذا', 'إيه'], 'ايه'],
+  [['منو', 'مينو', 'منهو', 'منهي', 'شكون', 'مينه'], 'مين'],
+  [['متى', 'متي', 'امتا', 'إمتى', 'ايمتى', 'إيمتى', 'وقتاش', 'وقتيش', 'أمتى'], 'امتى'],
+  [['ليش', 'علاش', 'لويش', 'لاش', 'لماذا', 'ليه'], 'ليه'],
+  [['الحين', 'هلق', 'هلأ', 'هلأة', 'هسه', 'هسا', 'هسع', 'دابا', 'توا', 'دحين', 'حاليا', 'حاليًا', 'الآن', 'الان', 'دلوقت'], 'دلوقتي'],
+  [['امس', 'أمس', 'البارحه', 'البارحة', 'البارح', 'مبارح', 'إمبارح', 'بالامس'], 'امبارح'],
+  [['شلون', 'كيف', 'كيفاش', 'إزاي', 'ازاى'], 'ازاي'],
+  [
+    [
+      'بدي', 'بدّي', 'بدنا', 'ابغى', 'أبغى', 'ابغي', 'أبغي', 'ابغا', 'أبغا',
+      'بغيت', 'نبغي', 'بغينا', 'حاب', 'حابب', 'حابة', 'حابه', 'اريد', 'أريد', 'نريد',
+      'اود', 'أود', 'عاوز', 'عايزه', 'عاوزه', 'عايزين', 'محتاج', 'محتاجه',
+    ],
+    'عايز',
+  ],
+  [
+    [
+      'عطني', 'اعطني', 'أعطني', 'عطيني', 'اعطيني', 'أعطيني', 'خبرني', 'خبّرني', 'خبرنا',
+      'قلي', 'قلّي', 'قللي', 'قوللي', 'قولّي', 'گلي', 'گولي', 'قولنا', 'قلنا', 'احكيلي',
+      'احكيلنا', 'حدثني', 'حدّثني', 'عرفني', 'عرّفني', 'وريني', 'فرجيني', 'ورجيني', 'كلمني',
+      'تقولي', 'تقلي', 'تحكيلي', 'تخبرني', 'تعطيني', 'تعرفني', 'تعرّفني', 'تكلمني', 'تفيدني',
+      'افيدني', 'أفدني', 'افدني',
+    ],
+    'قولي',
+  ],
+];
+
+/** Gulf "ابي/نبي" (I/we want) only as the opening word; elsewhere they mean "my father" / "prophet". */
+const LEADING_ONLY_WORDS: Array<[string[], string]> = [[['ابي', 'أبي', 'ابى', 'أبى', 'ابا', 'أبا', 'نبي'], 'عايز']];
+
+const DIALECT_LOOKUP = new Map<string, string>();
+for (const [sources, target] of DIALECT_WORDS) {
+  for (const s of sources) DIALECT_LOOKUP.set(foldArabic(s), target);
+}
+const LEADING_LOOKUP = new Map<string, string>();
+for (const [sources, target] of LEADING_ONLY_WORDS) {
+  for (const s of sources) LEADING_LOOKUP.set(foldArabic(s), target);
+}
+
+/**
+ * Rewrite dialect question/request words to their Egyptian form so routing
+ * (name extraction, "needs data" checks, follow-up detection) works for any
+ * Arabic dialect. Names and other words pass through untouched.
+ */
+export function normalizeArabicDialect(text: string): string {
+  const tokens = (text ?? '').split(/\s+/).filter(Boolean);
+  return tokens
+    .map((token, i) => {
+      const m = token.match(/^([^؟?!.,،]*)([؟?!.,،]*)$/);
+      const word = m ? m[1] : token;
+      const punct = m ? m[2] : '';
+      const folded = foldArabic(word);
+      const direct = DIALECT_LOOKUP.get(folded) ?? (i === 0 ? LEADING_LOOKUP.get(folded) : undefined);
+      if (direct) return direct + punct;
+      // "وكم" / "وين" — conjunction glued to a dialect word.
+      if (folded.length > 2 && folded.startsWith('و')) {
+        const rest = DIALECT_LOOKUP.get(folded.slice(1));
+        if (rest) return `و${rest}${punct}`;
+      }
+      return token;
+    })
+    .join(' ');
+}
+
 const CONFIRM_RE =
-  /^(?:(?:ا|أ|آ)ي(?:و|وه|وة|وا|ون)|اه|آه|اها|أها|ايوه|أيوه|ايوة|أيوة|ايوا|أيوا|يب|ياه|اكيد|أكيد|بالظبط|بالضبط|مظبوط|مضبوط|صح|صحيح|تمام|هو|هو ده|هوا ده|هو بعينه|ده|دا|ده هو|دا هو|قصدي|ده قصدي|دا قصدي|هو ده قصدي|نعم|طبعا|طبعًا|yes|yeah|yep|yup|exactly|right|correct|that one|that's him|him)$/i;
+  /^(?:(?:ا|أ|آ)ي(?:و|وه|وة|وا|ون)|اه|آه|اها|أها|ايوه|أيوه|ايوة|أيوة|ايوا|أيوا|إيوا|اي|إي|أي|هيه|هيي|واه|وه|يب|ياه|اكيد|أكيد|بالظبط|بالضبط|بالزبط|مظبوط|مضبوط|مزبوط|صح|صحيح|تمام|هو|هو ده|هوا ده|هو بعينه|هو نفسه|هوه|هذا|هاد|هادا|هذا هو|ده|دا|ده هو|دا هو|قصدي|ده قصدي|دا قصدي|هو ده قصدي|نعم|طبعا|طبعًا|yes|yeah|yep|yup|exactly|right|correct|that one|that's him|him|aywa|aiwa|ah|eh|ee|ayh)$/i;
 
 /** "ايوه ده قصدي" / "اه هو" / "بالظبط" — a bare confirmation, no new name in it. */
 export function isConfirmationReply(message: string): boolean {
@@ -133,13 +204,16 @@ export function resolveConfirmedName(
   return null;
 }
 
-/** Spoken-Egyptian lead-ins around a name: "لا قصدي …", "عايز اعرف عن …", "احكيلي عن …". */
+/**
+ * Lead-ins around a name in any dialect, English, or franco:
+ * "لا قصدي …", "عايز اعرف عن …", "بدي معلومات عن …", "tell me about …", "3ayez a3raf 3an …".
+ */
 const FILLER_RE =
-  /(?:^|\s)(?:لا|لأ|لاء|لا\s+يا\s+عم|قصدي|اقصد|أقصد|يعني|طب|طيب|بقولك|بص|عايز|عاوز|عايزه|عاوزه|محتاج|اعرف|أعرف|قولي|قوللي|قول\s+لي|احكيلي|احكي\s+لي|كلمني|كلمنى|معلومات|حاجه|حاجة|عن|اخبار|أخبار|رأيك|رايك|في|فى|ده|دي|دا|هو|هي|اللاعب|لاعب|الكابتن|كابتن|تاريخ|مسيرة|مسيره|سيرة|سيره|ايه|إيه|اي|إي)(?=\s|$)/gi;
+  /(?:^|\s)(?:لا|لأ|لاء|لا\s+يا\s+عم|قصدي|اقصد|أقصد|يعني|طب|طيب|بقولك|بص|عايز|عاوز|عايزه|عاوزه|محتاج|اعرف|أعرف|نعرف|يعرف|اتعرف|أتعرف|قولي|قوللي|قول\s+لي|احكيلي|احكي\s+لي|كلمني|كلمنى|معلومات|معلومه|معلومة|المعلومات|نبذه|نبذة|ملخص|تفاصيل\s+عن|بيانات\s+عن|حاجه|حاجة|شي|شيء|اشي|إشي|كل|شويه|شوية|شوي|عن|على|حول|بخصوص|اخبار|أخبار|رأيك|رايك|في|فى|ده|دي|دا|هو|هي|هذا|هذه|هاد|هادا|هاي|اللاعب|لاعب|الكابتن|كابتن|تاريخ|مسيرة|مسيره|سيرة|سيره|ايه|إيه|اي|إي|ممكن|لو\s+سمحت|لو\s+سمحتي|من\s+فضلك|بليز|الله\s+يخليك|يا\s*ريت|ياريت|يا\s+صاحبي|يا\s+باشا|يا\s+كابتن|يا\s+معلم|يا\s+زلمة|يا\s+خوي|يا\s+خويا|يا\s+اخي|يا\s+أخي|tell|me|about|info|information|details|give|show|who|is|what|i|want|wanna|need|to|know|the|please|pls|plz|can|you|could|3ayez|3awez|3ayz|3awz|a3raf|na3raf|3an|3la|ma3lomat|m3lomat|ma3loomat|2oly|2olly|oly|olly|2oli|7aga|7agat|ana|bdi|baddi|abgha|abi|ebgha|meen|mein|eh|eih|shu|sho|shno|wesh)(?=\s|$)/gi;
 
 export function stripColloquialFillers(text: string): string {
   let prev = '';
-  let s = ` ${text} `;
+  let s = ` ${normalizeArabicDialect(text)} `;
   while (prev !== s) {
     prev = s;
     s = s.replace(FILLER_RE, ' ');

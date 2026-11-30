@@ -45,6 +45,36 @@ export function detectMessageLanguage(message: string): MessageLanguage {
   return 'en';
 }
 
+const FRANCO_WORDS = new Set([
+  'ana', 'enta', 'enty', 'inta', 'howa', 'heya', 'ezay', 'ezayak', 'eh', 'eih', 'leh', 'feen', 'fen',
+  'meen', 'mein', 'kam', 'emta', 'dlwa2ty', 'delwa2ty', 'elly', 'ely', 'bta3', 'beta3',
+  'mesh', 'msh', 'mish', 'keda', 'kda', 'ya3ny', 'yani', 'tayeb', 'aywa',
+  'la2', 'shu', 'sho', 'shno', 'wesh', 'wein', 'bdi', 'baddi', 'abgha', 'kifak', 'halla2',
+  'alhin', 'wallah', 'walla', 'habibi', 'akhbar', 'ma3lomat', 'a3raf', '3an',
+  '3ayez', '3awez', '2oly', 'oly', 'gaab', 'magab', 'mabara', 'matsh',
+]);
+
+/**
+ * Franco / Arabizi: Arabic written in Latin letters with digit-letters
+ * (3=ع 7=ح 2=ء 5=خ 8=غ 9=ق) — "3ayez a3raf 3an messi", "ezay salah gab goal".
+ */
+export function looksLikeArabizi(message: string): boolean {
+  const tokens = (message ?? '')
+    .toLowerCase()
+    .replace(/[?!.,؟،]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length || /[\u0600-\u06FF]/.test(message)) return false;
+  let hits = 0;
+  for (const t of tokens) {
+    if (FRANCO_WORDS.has(t)) hits += 1;
+    else if (/^[a-z]*[235789][a-z]+[a-z0-9]*$|^[a-z]+[235789][a-z]+$/.test(t) && !/^(?:cr7|u\d+)$/.test(t)) {
+      hits += 1;
+    }
+  }
+  return hits >= 2 || (hits >= 1 && tokens.length <= 2 && /[235789]/.test(message));
+}
+
 function isValidPreferredLanguage(value: unknown): value is MessageLanguage {
   return value === 'ar' || value === 'en';
 }
@@ -59,6 +89,7 @@ export function resolveChatLanguage(
   const pref = isValidPreferredLanguage(preferred) ? preferred : null;
   const trimmed = message?.trim() ?? '';
   if (!trimmed) return pref ?? 'en';
+  if (looksLikeArabizi(trimmed)) return 'ar';
 
   const letters = countScriptLetters(trimmed);
   const total = letters.arabic + letters.latin;
