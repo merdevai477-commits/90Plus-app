@@ -418,13 +418,19 @@ function jsonCap(value: unknown, maxChars = 9000): string {
   });
 }
 
+/** 365 wraps names: "نادي (الأهلي)", "Club (Manchester City)", "منتخب (الأرجنتين)", "National team (Norway)". */
 function cleanClubName(raw: unknown): string | null {
   if (raw == null) return null;
-  const s = String(raw)
-    .replace(/^نادي\s*\(?/u, '')
-    .replace(/\)?\s*$/u, '')
-    .trim();
-  return s || null;
+  const s = String(raw).trim();
+  const wrapped = s.match(/^(نادي|club|منتخب|national\s+team)\s*\((.+?)\)?\s*$/iu);
+  if (wrapped) {
+    const kind = wrapped[1].toLowerCase();
+    const name = wrapped[2].trim();
+    if (kind === 'منتخب') return `منتخب ${name}`;
+    if (kind.startsWith('national')) return `${name} national team`;
+    return name || null;
+  }
+  return s.replace(/^نادي\s+/u, '').trim() || null;
 }
 
 function compactHighlights(highlights: any[] | undefined) {
