@@ -32,6 +32,24 @@ describe('player info request in any dialect', () => {
   });
 });
 
+describe('question words never reach the search as part of the name', () => {
+  it.each([
+    ['وين يلعب حكيمي الحين؟', 'حكيمي'],
+    ['فين بيلعب حكيمي دلوقتي', 'حكيمي'],
+    ['قديش جاب صلاح أهداف هالموسم', 'صلاح'],
+    ['كام هدف جاب صلاح', 'صلاح'],
+    ['منو مدرب ريال مدريد', 'ريال مدريد'],
+    ['كامافينجا', 'كامافينجا'],
+  ])('%s → search "%s"', (msg, query) => {
+    expect(searchOf(msg)).toEqual({ tool: 'search_football', query });
+  });
+
+  it('pulls the club out of a last-match question in any dialect', () => {
+    expect(searchOf('شو صار بآخر مباراة للهلال')).toEqual({ tool: 'get_team_match', query: 'الهلال' });
+    expect(searchOf('ايه نتيجة اخر ماتش للأهلي')).toEqual({ tool: 'get_team_match', query: 'الأهلي' });
+  });
+});
+
 describe('compound questions go to the model, not a one-sentence search', () => {
   it.each([
     'قارن بين ميسي ورونالدو',

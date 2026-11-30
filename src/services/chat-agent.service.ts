@@ -25,6 +25,7 @@ import {
   extractChatNavLinks,
   type ChatNavLink,
 } from './chat-nav-links.service';
+import { foldArabic } from './quiz-name-match.util';
 import {
   normalizeArabicDialect,
   resolveConfirmedName,
@@ -145,19 +146,29 @@ function skipEntityPrefetch(message: string): boolean {
     || /مين بيلعب دلوقتي|اي اللي لعب/i.test(m);
 }
 
+/** Question / stat / match words around a name — dropped as whole tokens (folded), never inside a name. */
+const QUESTION_NOISE = new Set(
+  [
+    'مين', 'كام', 'عدد', 'فين', 'ايه', 'ترتيب', 'جدول', 'who', 'whos', 'where', 'does', 'how', 'many',
+    'يلعب', 'بيلعب', 'بلعب', 'لاعب', 'دلوقتي', 'حاليا', 'هالموسم', 'الموسم', 'موسم', 'السيزون', 'سيزون',
+    'جاب', 'جابها', 'جابهم', 'سجل', 'سجلها', 'سجلهم', 'اهداف', 'هدف', 'اجوال', 'جول', 'جون', 'جوان',
+    'صنع', 'صناعه', 'اسيست', 'صار', 'حصل', 'نتيجه', 'اخر', 'باخر', 'لاخر', 'مباراه', 'بمباراه', 'المباراه',
+    'ماتش', 'بماتش', 'الماتش', 'مدرب', 'المدرب', 'مدير', 'فني', 'الفني', 'عمر', 'عمره', 'سن', 'سنه',
+  ].map(foldArabic),
+);
+
 /** Pull the likely player/club/league name out of a question so 365 search isn't handed the whole sentence. */
 function extractSearchQuery(message: string): string | null {
   let s = message.replace(/[؟?!,.،]/g, ' ').replace(/\s+/g, ' ').trim();
   if (s.length < 2) return null;
-  const stripped = stripColloquialFillers(
-    s
-      .replace(
-        /مين(?:\s+هو|\s+هي)?|من هو|من هي|who(?:'s| is)?|كام|عدد|فين(?:\s+بيلعب)?|بيلعب\s+فين|where(?:\s+does)?|how many|ايه|إيه|ترتيب|جدول/gi,
-        ' ',
-      )
-      .replace(/\s+/g, ' ')
-      .trim(),
-  );
+  const tokens = s
+    .replace(/من\s+هو|من\s+هي|who'?s|who\s+is|how\s+many|where\s+does/gi, ' ')
+    .split(' ')
+    .filter(Boolean)
+    .filter((t) => !QUESTION_NOISE.has(foldArabic(t).toLowerCase()))
+    // "للهلال" / "للأهلي" → "الهلال" / "الأهلي"
+    .map((t) => (t.length > 3 && t.startsWith('لل') ? `ال${t.slice(2)}` : t));
+  const stripped = stripColloquialFillers(tokens.join(' '));
   const q = stripped.length >= 2 ? stripped : s;
   if (/^(مباريات|ماتشات|matches|النهاردة|اليوم|today|لايف|مباشر|live)$/i.test(q)) return null;
   return q;
@@ -191,7 +202,8 @@ function formatPrefetchClarification(parsed: any, language: MessageLanguage): st
 }
 
 function isTeamFollowUp(message: string): boolean {
-  return /هداف|هدافين|تشكيلة|قائمة|اللاعبين|لاعبين(?:\s+ال?فريق)?|سكواد|squad|scorer|roster|line[- ]?up|نجوم ال?فريق|مين في الفريق/i.test(
+  // (?<!ا) so "أهداف" (goals) isn't read as "هداف" (top scorer).
+  return /(?<![اأإآ])هداف|تشكيلة|قائمة|اللاعبين|لاعبين(?:\s+ال?فريق)?|سكواد|squad|scorer|roster|line[- ]?up|نجوم ال?فريق|مين في الفريق/i.test(
     message,
   );
 }
