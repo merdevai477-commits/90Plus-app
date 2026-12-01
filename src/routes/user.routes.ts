@@ -526,7 +526,6 @@ router.get('/:username', async (req: Request, res: Response): Promise<void> => {
                 id: true,
                 username: true,
                 displayName: true,
-                email: true,
                 avatar: true,
                 bio: true,
                 isVerified: true,

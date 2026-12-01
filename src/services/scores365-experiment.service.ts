@@ -233,6 +233,11 @@ let inFlightFixturesFetch = new Map<number, Promise<Scores365Game[]>>();
 const fixtureToGameId = new Map<number, number>();
 /** 365Scores gameId → API-Football fixtureId (reverse of fixtureToGameId). */
 const gameIdToFixtureId = new Map<number, number>();
+/** 365 gameIds with no persisted mapping → retry-after epoch ms. */
+const unmappedScores365GameIds = new Map<number, number>();
+const UNMAPPED_GAME_ID_TTL_MS = 10 * 60_000;
+const UNMAPPED_GAME_ID_MAX = 5_000;
+const NATIVE_365_FIXTURE_ID_MIN = 4_000_000;
 
 let cachedWorldCupDbRows: {
   leagueId: number;
@@ -329,6 +334,7 @@ export function getScores365CompetitionId(): number {
 export function registerScores365FixtureMapping(fixtureId: number, gameId: number): void {
   fixtureToGameId.set(fixtureId, gameId);
   gameIdToFixtureId.set(gameId, fixtureId);
+  unmappedScores365GameIds.delete(gameId);
 }
 
 export function readPersistedScores365GameId(fullData: unknown): number | null {
@@ -437,8 +443,17 @@ export async function resolveApiFixtureIdFor365GameId(gameId: number): Promise<n
     }
   }
 
+  const unmappedUntil = unmappedScores365GameIds.get(gameId);
+  if (unmappedUntil != null) {
+    if (unmappedUntil > Date.now()) return null;
+    unmappedScores365GameIds.delete(gameId);
+  }
+
+  // fullData has no index: without the fixtureId range this is a full-table scan
+  // of cached_fixtures (~650 ms, ~90k buffers) on every unmapped native game.
   const persistedMapping = await prisma.cachedFixture.findFirst({
     where: {
+      fixtureId: { lt: NATIVE_365_FIXTURE_ID_MIN },
       fullData: {
         path: ['_scores365GameId'],
         equals: gameId,
@@ -453,13 +468,21 @@ export async function resolveApiFixtureIdFor365GameId(gameId: number): Promise<n
 
   const dbRow = await prisma.cachedFixture.findUnique({
     where: { fixtureId: gameId },
-    select: { leagueId: true },
+    select: { leagueId: true, fullData: true },
   });
-  if (dbRow && dbRow.leagueId >= SCORES365_LEAGUE_ID_OFFSET) {
+  if (
+    dbRow &&
+    (dbRow.leagueId >= SCORES365_LEAGUE_ID_OFFSET || readPersistedScores365GameId(dbRow.fullData) === gameId)
+  ) {
     registerScores365FixtureMapping(gameId, gameId);
     return gameId;
   }
 
+  if (unmappedScores365GameIds.size >= UNMAPPED_GAME_ID_MAX) {
+    const oldest = unmappedScores365GameIds.keys().next().value;
+    if (oldest !== undefined) unmappedScores365GameIds.delete(oldest);
+  }
+  unmappedScores365GameIds.set(gameId, Date.now() + UNMAPPED_GAME_ID_TTL_MS);
   return null;
 }
 

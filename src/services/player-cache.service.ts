@@ -14,6 +14,9 @@ import prisma from '../lib/prisma'; // ✅ Use centralized singleton
 const MEMORY_CACHE_TTL = 15 * 60 * 1000; // 15 minutes for players
 const PLAYER_DB_MAX_AGE_MS = 15 * 60 * 1000; // DB fallback must be fresh or we re-hit API
 const TEAM_MEMORY_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours for teams (optimization)
+// Lineup reads run every few seconds per live match; one roster write per fixture per window is enough for search.
+const LINEUP_PLAYERS_WRITE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const LINEUP_PLAYERS_WRITTEN_MAX = 2_000;
 
 export interface GetPlayerCacheOptions {
     forceRefresh?: boolean;
@@ -107,6 +110,7 @@ class PlayerCacheService {
     private playerCache = new Map<number, CacheEntry<any>>();
     private teamCache = new Map<number, CacheEntry<any>>();
     private h2hCache = new Map<string, CacheEntry<any>>();
+    private lineupPlayersWrittenAt = new Map<string, number>();
     private readonly MAX_CACHE_ENTRIES = 1000;
 
     // ✅ Request deduplication: prevent multiple simultaneous API calls for the same player/team
@@ -323,6 +327,16 @@ class PlayerCacheService {
             fixtureId: number;
         }>,
     ): Promise<void> {
+        const now = Date.now();
+        const rosterKey = `${players[0]?.fixtureId ?? 0}:${players.length}`;
+        const writtenAt = this.lineupPlayersWrittenAt.get(rosterKey);
+        if (writtenAt != null && now - writtenAt < LINEUP_PLAYERS_WRITE_INTERVAL_MS) return;
+        if (this.lineupPlayersWrittenAt.size >= LINEUP_PLAYERS_WRITTEN_MAX) {
+            const oldest = this.lineupPlayersWrittenAt.keys().next().value;
+            if (oldest !== undefined) this.lineupPlayersWrittenAt.delete(oldest);
+        }
+        this.lineupPlayersWrittenAt.set(rosterKey, now);
+
         for (const p of players) {
             if (!p.athleteId || !p.name?.trim()) continue;
             const fullData = {
