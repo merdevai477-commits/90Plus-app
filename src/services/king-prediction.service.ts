@@ -10,7 +10,7 @@
 import type { Prediction } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { calendarTodayKey } from '../utils/calendar-day-bounds.util';
-import { pickTopFixtures } from '../utils/fixture-importance';
+import { pickMostImportantFixtures } from '../utils/fixture-importance';
 import { projectMatchesForListView } from '../utils/matches-list-projection.util';
 import { XP_VALUES } from './xp.service';
 import { identityFor, loadFeaturedBadges } from './elite-badge.service';
@@ -323,6 +323,9 @@ async function overlayKingLive(fixtures: any[]): Promise<any[]> {
  * Rank the day's fixtures as if none have kicked off, so a match that is live
  * or finished does not fall out of the ten. Women's, reserve and youth sides
  * stay out so a quiet day does not fill up with them.
+ *
+ * The ten are the most important matches across every league — the same slate
+ * for King of Predictions and King of Results.
  */
 function rankKingFixtureIds(fixtures: any[]): number[] {
   const asUpcoming = fixtures.filter((f) => !isSecondaryFixture(f)).map((original) => ({
@@ -334,7 +337,7 @@ function rankKingFixtureIds(fixtures: any[]): number[] {
     __original: original,
   }));
 
-  return pickTopFixtures(asUpcoming, KING_DAILY_MATCH_LIMIT)
+  return pickMostImportantFixtures(asUpcoming, KING_DAILY_MATCH_LIMIT)
     .map((row: any) => row.__original)
     .sort((a: any, b: any) => {
       const left = Date.parse(a?.fixture?.date ?? '') || 0;

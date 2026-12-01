@@ -1,6 +1,6 @@
 /**
  * Ranks fixtures by perceived importance (league tier, live status, knockout round).
- * Shared by chat highlights and the daily prediction match pool.
+ * Shared by chat highlights, the daily prediction match pool, and the King slate.
  */
 
 import { scores365CompetitionToLeagueId } from './scores365-league-id.util';
@@ -377,6 +377,40 @@ function kickoffMs(fixture: any): number {
     return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER;
   }
   return Number.MAX_SAFE_INTEGER;
+}
+
+/** Extra weight per marquee club, so a clasico outranks a mid-table game in the same league. */
+const MARQUEE_MATCH_BONUS = 32;
+
+/**
+ * The most important upcoming fixtures across every league.
+ *
+ * No per-league or per-continent quota: King of Predictions and King of
+ * Results each take this list, capped at `limit` (10).
+ */
+export function pickMostImportantFixtures(fixtures: any[], limit = 10): any[] {
+  const cap = Math.max(0, limit);
+  const ranked = fixtures
+    .filter((f) => UPCOMING_STATUSES.has(f?.fixture?.status?.short ?? ''))
+    .map((f) => ({
+      f,
+      score: scoreFixtureImportance(f) + marqueeHitCount(f) * MARQUEE_MATCH_BONUS,
+      kickoff: kickoffMs(f),
+    }))
+    .sort((a, b) => (b.score !== a.score ? b.score - a.score : a.kickoff - b.kickoff));
+
+  const selected: any[] = [];
+  const used = new Set<number>();
+  for (const row of ranked) {
+    if (selected.length >= cap) break;
+    const id = row.f?.fixture?.id;
+    if (typeof id === 'number') {
+      if (used.has(id)) continue;
+      used.add(id);
+    }
+    selected.push(row.f);
+  }
+  return selected;
 }
 
 /**

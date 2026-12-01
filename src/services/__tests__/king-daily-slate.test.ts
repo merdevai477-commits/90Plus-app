@@ -31,7 +31,9 @@ jest.mock('../football-data-cache.service', () => ({
 }));
 
 jest.mock('../../utils/fixture-importance', () => ({
-  pickTopFixtures: jest.fn((rows: unknown[]) => rows.slice(0, 10)),
+  pickMostImportantFixtures: jest.fn((rows: unknown[], limit = 10) =>
+    (rows as unknown[]).slice(0, limit),
+  ),
 }));
 
 jest.mock('../../utils/matches-list-projection.util', () => ({
