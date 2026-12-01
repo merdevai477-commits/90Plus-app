@@ -4930,6 +4930,7 @@ export class ThreeSixFiveScoresService {
         target.fixtureId,
       );
       if (mapped) {
+        if (competitionMeta) this.applySyntheticLeagueMeta(mapped, competitionMeta);
         toUpsert.push(mapped);
         registerScores365FixtureMapping(target.fixtureId, item.gameId);
         const compId = item.competitionId ?? item.raw.competitionId;
@@ -5107,6 +5108,21 @@ export class ThreeSixFiveScoresService {
    * from the authoritative competition meta are written, so this is a no-op on
    * a healthy DB and cheap on a drifted one.
    */
+  /**
+   * Same rule as reconcileSyntheticLeagueMeta, applied before persistence. Without
+   * it the upsert wrote the provider's league columns back and the next tick
+   * reconciled them again — two writes per drifted row every 20 s, forever.
+   */
+  private applySyntheticLeagueMeta(fixture: FixtureFromAPI, competitionMeta: CompetitionMetaMap): void {
+    const league = fixture.league;
+    if (!league || league.id < SCORES365_LEAGUE_ID_OFFSET) return;
+    const meta = competitionMeta.get(league.id - SCORES365_LEAGUE_ID_OFFSET);
+    if (!meta?.country || meta.country === 'World') return;
+    league.country = meta.country;
+    if (meta.logo) league.logo = meta.logo;
+    if (meta.name) league.name = meta.name;
+  }
+
   private async reconcileSyntheticLeagueMeta(
     dbRows: CachedFixturePersistenceRow[],
     competitionMeta: CompetitionMetaMap,

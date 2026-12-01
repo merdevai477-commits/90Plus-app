@@ -15,7 +15,7 @@
 import { CachedFixture } from '@prisma/client';
 import { logger } from '../utils/logger';
 import prisma from '../lib/prisma'; // ✅ Use centralized singleton
-import { mergeScoreIntoFullData } from '../utils/fixture-score-merge.util';
+import { mergeScoreIntoFullData, stableStringify } from '../utils/fixture-score-merge.util';
 
 // Status codes for finished matches
 const FINISHED_STATUSES = ['FT', 'AET', 'PEN', 'PST', 'CANC', 'ABD', 'AWD', 'WO'];
@@ -379,7 +379,7 @@ class MatchCacheService {
                             return current.getTime() !== value.getTime();
                         }
                         if (value && typeof value === 'object') {
-                            return JSON.stringify(current) !== JSON.stringify(value);
+                            return stableStringify(current) !== stableStringify(value);
                         }
                         return current !== value;
                     });

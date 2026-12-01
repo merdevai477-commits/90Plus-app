@@ -1371,7 +1371,6 @@ model CachedFixture {
   @@index([matchTimestamp])
   @@index([leagueId])
   @@index([leagueId, leagueSeason, matchDate])
-  @@index([updatedAt, matchDate], map: "cached_fixtures_synthetic_live_queue_idx")
   @@index([status])
   @@index([homeTeamId])
   @@index([awayTeamId])

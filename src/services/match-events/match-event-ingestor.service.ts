@@ -51,9 +51,11 @@ async function readFixtureSnapshotFromCache(
 }
 
 async function persistEvent(event: NormalizedMatchEvent): Promise<boolean> {
-    try {
-        await prisma.matchEvent.create({
-            data: {
+    // ON CONFLICT DO NOTHING: re-seen events are the normal case on every tick, and a
+    // failed unique insert still costs Postgres a WAL record plus an error log line.
+    const { count } = await prisma.matchEvent.createMany({
+        data: [
+            {
                 fixtureId: event.fixtureId,
                 eventKey: event.eventKey,
                 eventType: event.eventType,
@@ -64,12 +66,10 @@ async function persistEvent(event: NormalizedMatchEvent): Promise<boolean> {
                 payload: event.payload as object,
                 detectedAt: event.detectedAt,
             },
-        });
-        return true;
-    } catch (err: any) {
-        if (err?.code === 'P2002') return false;
-        throw err;
-    }
+        ],
+        skipDuplicates: true,
+    });
+    return count > 0;
 }
 
 export class MatchEventIngestor {

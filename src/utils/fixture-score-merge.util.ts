@@ -8,9 +8,11 @@ type ScoreCarrier = {
 
 const SCORE_KEYS = ['halftime', 'fulltime', 'extratime', 'penalty'] as const;
 
-function stableStringify(value: unknown): string {
+/** Key-order-independent JSON; Postgres jsonb does not keep the key order it was written with. */
+export function stableStringify(value: unknown): string {
   if (value === undefined) return 'null';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (typeof (value as { toJSON?: unknown }).toJSON === 'function') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableStringify).join(',')}]`;
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, v]) => v !== undefined)
