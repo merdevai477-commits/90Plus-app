@@ -1,6 +1,5 @@
 /**
- * Weekly prize — first place is a football shirt. Second and third stay
- * the favorite-kit card. The old featured plate was a PlayStation render.
+ * Weekly prize — first place only, a football shirt.
  */
 
 import React, { memo, useMemo } from 'react';
@@ -107,48 +106,6 @@ const WeeklyPrizes = memo(function WeeklyPrizes({ prizes }: WeeklyPrizesProps) {
           textShadowOffset: { width: 0, height: 1 },
           textShadowRadius: 4,
         },
-        secondary: {
-          width: '100%',
-          height: s(255),
-          borderRadius: s(17),
-          overflow: 'hidden',
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          paddingHorizontal: s(10),
-          paddingTop: s(10),
-          paddingBottom: s(10),
-          gap: s(4),
-          backgroundColor: theme.isDark ? '#160B2C' : '#5B21B6',
-        },
-        secondaryBg: {
-          ...StyleSheet.absoluteFillObject,
-          width: '100%',
-          height: '100%',
-        },
-        secondaryPlace: {
-          fontFamily: getAppFont(600, language),
-          fontSize: f(12),
-          color: '#E9E9E9',
-          textAlign: 'center',
-          textShadowColor: 'rgba(0,0,0,0.35)',
-          textShadowOffset: { width: 0, height: 1 },
-          textShadowRadius: 3,
-        },
-        secondaryTitle: {
-          fontFamily: getAppFont(700, language),
-          fontSize: f(20),
-          color: theme.white,
-          textAlign: 'center',
-          zIndex: 2,
-          textShadowColor: 'rgba(0,0,0,0.4)',
-          textShadowOffset: { width: 0, height: 1 },
-          textShadowRadius: 4,
-        },
-        secondaryImage: {
-          width: '100%',
-          aspectRatio: 1774 / 887,
-          zIndex: 2,
-        },
       }),
     [f, language, mirrorRtl, s, theme],
   );
@@ -191,47 +148,6 @@ const WeeklyPrizes = memo(function WeeklyPrizes({ prizes }: WeeklyPrizesProps) {
           <Image
             source={SW_ASSET.prizeJerseysRow}
             style={styles.featuredJerseys}
-            contentFit="contain"
-            transition={150}
-            cachePolicy="memory-disk"
-          />
-        </View>
-
-        {/* Secondary — Figma 2003:5550; dark uses deepened ray plate */}
-        <View style={styles.secondary}>
-          <Image
-            source={
-              theme.isDark ? SW_ASSET.prizeSecondaryBgDark : SW_ASSET.prizeSecondaryBg
-            }
-            style={styles.secondaryBg}
-            contentFit="cover"
-            transition={150}
-            cachePolicy="memory-disk"
-          />
-          {theme.isDark ? (
-            <View
-              pointerEvents="none"
-              style={[
-                StyleSheet.absoluteFillObject,
-                { backgroundColor: 'rgba(8,6,15,0.22)' },
-              ]}
-            />
-          ) : null}
-          <View style={[styles.placeRow, { zIndex: 2 }]}>
-            <Text style={styles.secondaryPlace}>{copy.secondThirdPlace}</Text>
-            <Image
-              source={SW_ASSET.rankingV2}
-              style={styles.medal}
-              contentFit="contain"
-              transition={0}
-            />
-          </View>
-          <Text style={styles.secondaryTitle} numberOfLines={1}>
-            {copy.favoriteKitTitle}
-          </Text>
-          <Image
-            source={SW_ASSET.prizeJerseysRow}
-            style={styles.secondaryImage}
             contentFit="contain"
             transition={150}
             cachePolicy="memory-disk"

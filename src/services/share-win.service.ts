@@ -916,14 +916,6 @@ export const DEFAULT_PRIZES: SharePrize[] = [
     subtitleEn: 'A football shirt for first place',
     imageUrl: null,
   },
-  {
-    id: 'jersey-2',
-    title: 'قميص فريقك المفضل',
-    titleEn: 'Your favorite team shirt',
-    subtitle: 'للمركز الثاني والثالث',
-    subtitleEn: 'For 2nd and 3rd place',
-    imageUrl: null,
-  },
 ];
 
 function isPlayStationPrize(item: { id?: unknown; title?: unknown; titleEn?: unknown }): boolean {
@@ -937,7 +929,7 @@ function resolvePrizes(raw: Prisma.JsonValue | null): SharePrize[] {
     (item) => !!item && typeof item === 'object' && !Array.isArray(item) && isPlayStationPrize(item),
   );
   if (hasPlayStation) return DEFAULT_PRIZES;
-  return raw
+  const lineup = raw
     .filter((item): item is Prisma.JsonObject => !!item && typeof item === 'object' && !Array.isArray(item))
     .map((item, index) => ({
       id: String(item.id ?? `prize-${index}`),
@@ -947,6 +939,8 @@ function resolvePrizes(raw: Prisma.JsonValue | null): SharePrize[] {
       subtitleEn: String(item.subtitleEn ?? item.subtitle ?? ''),
       imageUrl: item.imageUrl ? String(item.imageUrl) : null,
     }));
+  // Only first place wins a shirt. Older line-ups kept 2nd/3rd prizes.
+  return lineup.length > 0 ? [lineup[0]] : DEFAULT_PRIZES;
 }
 
 // ─── Screen payload ─────────────────────────────────────────────────────────

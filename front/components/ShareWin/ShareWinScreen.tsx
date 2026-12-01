@@ -6,7 +6,7 @@
  * Figma Frame123 (1997:5301) — light tokens + dark adaptation.
  *
  * Composition:
- *   Header → Stats → Prizes → Share → Monthly ranking (countdown + podium + list)
+ *   Header → Stats → Prizes → Share → Weekly ranking (countdown + podium + list)
  * =============================================================================
  */
 

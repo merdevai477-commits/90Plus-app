@@ -1,5 +1,5 @@
 /**
- * Monthly ranking — Figma Frame123 nodes 2022:6591 / 2022:6507 / 2022:6332.
+ * Weekly ranking — Figma Frame123 nodes 2022:6591 / 2022:6507 / 2022:6332.
  * Countdown + podium + participants 4–7 + load-more CTA.
  */
 
