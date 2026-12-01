@@ -304,7 +304,7 @@ async function buildStands(userId: string, clerkUserId: string | null): Promise<
     {
       id: 'share_win',
       competitionKey: 'share_win',
-      periodKey: 'month',
+      periodKey: 'week',
       rank: shareCycle.rank,
       score: shareCycle.score,
       scoreLabel: 'participants',

@@ -1322,9 +1322,9 @@ export const en = {
     wheelSpinningCta: 'Spinning...',
     wheelNote: 'One spin per day only',
 
-    // Monthly ranking
-    weeklyTitle: 'Monthly Ranking',
-    weeklySubtitle: 'Share the app with friends to join the monthly ranking and win a prize',
+    // Weekly ranking
+    weeklyTitle: 'Weekly Ranking',
+    weeklySubtitle: 'Share the app with friends to join the weekly ranking and win a shirt',
     weeklyEndsIn: 'Ends in:',
     countdownRemaining: 'Time left until ranking ends',
     unitDays: 'Days',
@@ -1338,16 +1338,17 @@ export const en = {
     friendsUnit: 'friends',
     pointsLabel: 'pts',
     leaderboardEmpty: 'No ranking yet — be the first to share!',
-    leaderboardCompetitors: '{count} competing this month',
+    leaderboardCompetitors: '{count} competing this week',
     leaderboardEnd: 'You have reached the end',
     boardUnit: 'friends',
     close: 'Close',
     backToRank: 'Back to Rank',
 
-    // Monthly prizes
-    prizesTitle: 'Monthly Prizes',
-    prizesSubtitleLine1: 'A new prize every month!',
+    // Weekly prize
+    prizesTitle: 'Weekly prize',
+    prizesSubtitleLine1: 'A football shirt every week!',
     prizesSubtitleLine2: ' Share now to be the winner',
+    winnerShirtTitle: 'Football shirt',
     remainingMonthsTitle: 'More winners',
     firstPlace: '1st place',
     secondThirdPlace: '2nd & 3rd place',
@@ -1363,7 +1364,7 @@ export const en = {
     referralHintLead: 'Every friend who signs up via your link gives you ',
     referralHintXp: '1 XP',
     referralHintFull:
-      'Every friend who signs up via your link gives you extra points, boosts your rank, and brings you closer to the monthly prize.',
+      'Every friend who signs up via your link gives you extra points, boosts your rank, and brings you closer to this week’s shirt.',
     linkCopied: 'Link copied',
     linkCopiedDetail: 'Paste it in a chat — rank rises when they join',
     copyFailed: 'Could not copy the link',
@@ -1374,7 +1375,7 @@ export const en = {
     statsFriendsValue: '{count} friends',
     statsCurrentPoints: 'Ranking points',
     statsRankingUnit: 'pts',
-    statsRankThisWeek: 'Your rank this month',
+    statsRankThisWeek: 'Your rank this week',
     statsShares: 'Your shares',
     statsMyPoints: 'My points',
     statsYourShares: 'Your shares',
@@ -1383,7 +1384,7 @@ export const en = {
     // Last winner
     lastWinnerTitle: 'Latest winner',
     lastWinnerViewStory: 'View story',
-    lastWinnerNone: 'No winner crowned yet — the first month is still running',
+    lastWinnerNone: 'No winner crowned yet — this week is still running',
     timeAgoHours: '{count}h ago',
     timeAgoDays: '{count}d ago',
     timeAgoNow: 'Just now',

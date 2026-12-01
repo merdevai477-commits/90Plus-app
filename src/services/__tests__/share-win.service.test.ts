@@ -64,6 +64,7 @@ function stubActiveCycle() {
 beforeEach(() => {
   jest.clearAllMocks();
   prismaMock.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(prismaMock));
+  prismaMock.shareWinCycle.findMany.mockResolvedValue([]);
   prismaMock.shareWinShareEvent.count.mockResolvedValue(0);
   prismaMock.shareWinReferral.count.mockResolvedValue(0);
   prismaMock.shareWinStanding.upsert.mockResolvedValue({});
@@ -117,39 +118,63 @@ describe('scoring', () => {
 
 // ─── Cycles ─────────────────────────────────────────────────────────────────
 
-describe('30-day cycles', () => {
-  test('the first cycle runs exactly 30 days from 1 Nov 2026 00:00 Cairo', () => {
-    const cycle = cycleWindow(new Date('2026-11-01T01:15:00+02:00'));
-    expect(cycle.key).toBe('2026-11-01');
-    expect(cycle.startAt.toISOString()).toBe('2026-10-31T22:00:00.000Z');
-    expect(cycle.endAt.toISOString()).toBe('2026-11-30T22:00:00.000Z');
+describe('weekly cycles', () => {
+  test('the first cycle runs exactly 7 days from 1 Dec 2026 00:00 Cairo', () => {
+    const cycle = cycleWindow(new Date('2026-12-01T01:15:00+02:00'));
+    expect(cycle.key).toBe('2026-12-01');
+    expect(cycle.startAt.toISOString()).toBe('2026-11-30T22:00:00.000Z');
+    expect(cycle.endAt.toISOString()).toBe('2026-12-07T22:00:00.000Z');
+    expect(CYCLE_DAYS).toBe(7);
     expect(cycle.endAt.getTime() - cycle.startAt.getTime()).toBe(CYCLE_DAYS * 86_400_000);
   });
 
   test('every instant of a cycle maps to it, and its end opens the next one', () => {
-    const first = cycleWindow(new Date('2026-10-31T22:00:00.000Z'));
-    expect(cycleWindow(new Date('2026-11-30T21:59:59.999Z')).key).toBe(first.key);
+    const first = cycleWindow(new Date('2026-11-30T22:00:00.000Z'));
+    expect(cycleWindow(new Date('2026-12-07T21:59:59.999Z')).key).toBe(first.key);
     const next = cycleWindow(first.endAt);
-    expect(next.key).toBe('2026-12-01');
+    expect(next.key).toBe('2026-12-08');
     expect(next.startAt).toEqual(first.endAt);
-    expect(next.endAt.toISOString()).toBe('2026-12-30T22:00:00.000Z');
+    expect(next.endAt.toISOString()).toBe('2026-12-14T22:00:00.000Z');
   });
 
-  test('ensureCurrentCycle opens the cycle with its exact 30-day end', async () => {
+  test('ensureCurrentCycle opens the cycle with its exact weekly end', async () => {
     prismaMock.shareWinCycle.findUnique.mockResolvedValue(null);
     prismaMock.shareWinCycle.create.mockImplementation(async ({ data }) => ({ id: 'cycle-new', ...data }));
     prismaMock.shareWinCycle.findMany.mockResolvedValue([]);
 
-    const cycle = await ensureCurrentCycle(new Date('2026-11-01T01:15:00+02:00'));
+    const cycle = await ensureCurrentCycle(new Date('2026-12-01T01:15:00+02:00'));
     expect(prismaMock.shareWinCycle.create).toHaveBeenCalledWith({
       data: {
-        weekKey: '2026-11-01',
-        startAt: new Date('2026-10-31T22:00:00.000Z'),
-        endAt: new Date('2026-11-30T22:00:00.000Z'),
+        weekKey: '2026-12-01',
+        startAt: new Date('2026-11-30T22:00:00.000Z'),
+        endAt: new Date('2026-12-07T22:00:00.000Z'),
         status: 'ACTIVE',
       },
     });
-    expect(cycle.endAt.toISOString()).toBe('2026-11-30T22:00:00.000Z');
+    expect(cycle.endAt.toISOString()).toBe('2026-12-07T22:00:00.000Z');
+  });
+
+  test('shortens an open 30-day cycle to the end of this week', async () => {
+    const now = new Date('2026-12-01T15:00:00+02:00');
+    const window = cycleWindow(now);
+    prismaMock.shareWinCycle.findUnique.mockResolvedValue({
+      id: 'cycle-dec',
+      weekKey: window.key,
+      startAt: window.startAt,
+      endAt: new Date(window.startAt.getTime() + 30 * 86_400_000),
+      status: 'ACTIVE',
+    });
+    prismaMock.shareWinCycle.update.mockImplementation(async ({ data }) => ({
+      id: 'cycle-dec',
+      weekKey: window.key,
+      startAt: window.startAt,
+      endAt: data.endAt,
+      status: 'ACTIVE',
+    }));
+    prismaMock.shareWinCycle.findMany.mockResolvedValue([]);
+
+    const cycle = await ensureCurrentCycle(now);
+    expect(cycle.endAt.toISOString()).toBe('2026-12-07T22:00:00.000Z');
   });
 });
 

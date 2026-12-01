@@ -1,6 +1,6 @@
 /**
- * Monthly prizes — Figma 2003:5549 (featured) + 2003:5550 (secondary).
- * Featured bg uses Figma's taller crop (height 134.46%, top -15.73%).
+ * Weekly prize — first place is a football shirt. Second and third stay
+ * the favorite-kit card. The old featured plate was a PlayStation render.
  */
 
 import React, { memo, useMemo } from 'react';
@@ -11,7 +11,6 @@ import { useTranslation } from '../../../src/i18n';
 import { getAppFont } from '../../../utils/fontSetup';
 import type { ShareWinPrize } from '../../../services/shareWin.service';
 import { SW_ASSET } from '../assets';
-import { prizeCopy } from '../data';
 import { useShareWinStyles } from '../styles';
 
 interface WeeklyPrizesProps {
@@ -55,31 +54,31 @@ const WeeklyPrizes = memo(function WeeklyPrizes({ prizes }: WeeklyPrizesProps) {
         },
         featured: {
           width: '100%',
-          height: s(341),
           borderRadius: s(28),
           overflow: 'hidden',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          paddingTop: s(22),
+          paddingBottom: s(14),
+          paddingHorizontal: s(16),
+          gap: s(8),
           backgroundColor: theme.isDark ? '#1C0C3D' : '#3B1480',
         },
-        /**
-         * Figma 2003:5549 positions the raster taller than the card and
-         * shifts it up so the PS5 + podium land correctly under the labels.
-         */
         featuredBg: {
-          position: 'absolute',
-          left: 0,
+          ...StyleSheet.absoluteFillObject,
           width: '100%',
-          height: '134.46%',
-          top: '-15.73%',
+          height: '100%',
         },
         featuredLabels: {
-          position: 'absolute',
-          top: s(24),
-          left: 0,
-          right: 0,
           alignItems: 'center',
           gap: s(6),
           zIndex: 2,
           paddingHorizontal: s(12),
+        },
+        featuredJerseys: {
+          width: '100%',
+          aspectRatio: 1774 / 887,
+          zIndex: 2,
         },
         placeRow: {
           flexDirection: mirrorRtl ? 'row' : 'row-reverse',
@@ -156,8 +155,6 @@ const WeeklyPrizes = memo(function WeeklyPrizes({ prizes }: WeeklyPrizesProps) {
 
   if (prizes.length === 0) return null;
 
-  const featured = prizes[0];
-  const featuredCopy = prizeCopy(featured, language);
   return (
     <View style={styles.section}>
       <View style={styles.header}>
@@ -171,9 +168,9 @@ const WeeklyPrizes = memo(function WeeklyPrizes({ prizes }: WeeklyPrizesProps) {
         {/* Featured — Figma 2003:5549 */}
         <View style={styles.featured}>
           <Image
-            source={SW_ASSET.prizeFeaturedBg}
+            source={theme.isDark ? SW_ASSET.prizeSecondaryBgDark : SW_ASSET.prizeSecondaryBg}
             style={styles.featuredBg}
-            contentFit="fill"
+            contentFit="cover"
             transition={150}
             cachePolicy="memory-disk"
           />
@@ -188,9 +185,16 @@ const WeeklyPrizes = memo(function WeeklyPrizes({ prizes }: WeeklyPrizesProps) {
               />
             </View>
             <Text style={styles.featuredTitle} numberOfLines={1}>
-              {featuredCopy.title || 'PlayStation 5'}
+              {copy.winnerShirtTitle}
             </Text>
           </View>
+          <Image
+            source={SW_ASSET.prizeJerseysRow}
+            style={styles.featuredJerseys}
+            contentFit="contain"
+            transition={150}
+            cachePolicy="memory-disk"
+          />
         </View>
 
         {/* Secondary — Figma 2003:5550; dark uses deepened ray plate */}

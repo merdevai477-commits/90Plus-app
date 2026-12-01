@@ -1,7 +1,7 @@
 /**
  * Share & Win — شارك واربح
  *
- * Referral competition in back-to-back 30-day cycles. Every user gets a unique
+ * Referral competition in back-to-back 7-day cycles. Every user gets a unique
  * referral code. Sharing it raises their share count (stats only). Each cycle
  * is ranked by converted referrals (friends who joined via the link) — never
  * by empty share taps, link visits, or XP — and archived independently.
@@ -161,17 +161,17 @@ export async function ensureReferralCode(userId: string): Promise<string> {
 
 // ─── Cycles ─────────────────────────────────────────────────────────────────
 
-export const CYCLE_DAYS = 30;
+export const CYCLE_DAYS = 7;
 const CYCLE_MS = CYCLE_DAYS * 86_400_000;
 /**
- * Cycles run back to back, 30 days each, the first from 1 Nov 2026 00:00 Cairo
- * (UTC+2). Before it the contest ran in ISO weeks; those cycles keep their
- * "2026-W44" keys.
+ * Cycles run back to back, 7 days each, the first from 1 Dec 2026 00:00 Cairo
+ * (UTC+2). Earlier cycles keep the keys they were saved with ("2026-11-01",
+ * "2026-W44").
  */
-const FIRST_CYCLE_START_MS = Date.UTC(2026, 9, 31, 22);
+const FIRST_CYCLE_START_MS = Date.UTC(2026, 10, 30, 22);
 const CAIRO_UTC_OFFSET_MS = 2 * 3_600_000;
 
-/** The cycle `date` falls in, keyed by the Cairo date it starts on ("2026-11-01"). */
+/** The cycle `date` falls in, keyed by the Cairo date it starts on ("2026-12-01"). */
 export function cycleWindow(date: Date): { key: string; startAt: Date; endAt: Date } {
   const index = Math.floor((date.getTime() - FIRST_CYCLE_START_MS) / CYCLE_MS);
   const startAt = new Date(FIRST_CYCLE_START_MS + index * CYCLE_MS);
@@ -183,26 +183,56 @@ export function cycleWindow(date: Date): { key: string; startAt: Date; endAt: Da
 }
 
 /**
- * The cycle that "now" belongs to, creating it when the previous one runs out.
- * Called on every read and write, so cycles advance without a scheduler; the
- * interval job in main.ts only makes the rollover prompt rather than lazy.
+ * The weekly contest replaced 30-day cycles. An open row from that era shares
+ * this week's key but still ends a month out — pull its end back to the week.
+ * Any other open cycle is closed so two contests never run together.
  */
+async function alignOpenCycle(cycle: ShareWinCycle, weekEnd: Date, now: Date): Promise<ShareWinCycle> {
+  let current = cycle;
+  if (current.status === ShareWinCycleStatus.COMPLETED && current.endAt > now) {
+    logger.warn(`[ShareWin] Reopening prematurely closed cycle ${current.weekKey}`);
+    current = await prisma.shareWinCycle.update({
+      where: { id: current.id },
+      data: { status: ShareWinCycleStatus.ACTIVE, closedAt: null },
+    });
+  }
+  if (current.status === ShareWinCycleStatus.ACTIVE && current.endAt.getTime() > weekEnd.getTime()) {
+    logger.info(`[ShareWin] Shortening cycle ${current.weekKey} to the weekly end`);
+    current = await prisma.shareWinCycle.update({
+      where: { id: current.id },
+      data: { endAt: weekEnd },
+    });
+  }
+  return current;
+}
+
+async function retireOtherActiveCycles(currentKey: string, now: Date): Promise<void> {
+  const others = await prisma.shareWinCycle.findMany({
+    where: {
+      status: ShareWinCycleStatus.ACTIVE,
+      weekKey: { not: currentKey },
+      endAt: { gt: now },
+    },
+    select: { id: true, weekKey: true },
+  });
+  for (const row of others) {
+    await prisma.shareWinCycle.update({
+      where: { id: row.id },
+      data: { endAt: now },
+    });
+    await closeCycle(row.id, now);
+    logger.info(`[ShareWin] Closed overlapping cycle ${row.weekKey}`);
+  }
+}
+
 export async function ensureCurrentCycle(now = new Date()): Promise<ShareWinCycle> {
   const { key: weekKey, startAt, endAt } = cycleWindow(now);
 
   const existing = await prisma.shareWinCycle.findUnique({ where: { weekKey } });
   if (existing) {
-    // A cycle whose window has not passed must never be COMPLETED. If it is
-    // (early manual close, clock skew), reopen it — otherwise this cycle's
-    // shares and referrals would land in a closed cycle and never be ranked.
-    if (existing.status === ShareWinCycleStatus.COMPLETED && existing.endAt > now) {
-      logger.warn(`[ShareWin] Reopening prematurely closed cycle ${weekKey}`);
-      return prisma.shareWinCycle.update({
-        where: { id: existing.id },
-        data: { status: ShareWinCycleStatus.ACTIVE, closedAt: null },
-      });
-    }
-    return existing;
+    const aligned = await alignOpenCycle(existing, endAt, now);
+    await retireOtherActiveCycles(weekKey, now);
+    return aligned;
   }
 
   try {
@@ -214,11 +244,13 @@ export async function ensureCurrentCycle(now = new Date()): Promise<ShareWinCycl
     void closeDueCycles(now).catch((err) =>
       logger.error('[ShareWin] closeDueCycles after rollover failed:', err),
     );
+    await retireOtherActiveCycles(weekKey, now);
     return created;
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
       // Concurrent rollover — the other request won the unique index.
-      return prisma.shareWinCycle.findUniqueOrThrow({ where: { weekKey } });
+      const winner = await prisma.shareWinCycle.findUniqueOrThrow({ where: { weekKey } });
+      return alignOpenCycle(winner, endAt, now);
     }
     throw err;
   }
@@ -877,65 +909,34 @@ export interface SharePrize {
  */
 export const DEFAULT_PRIZES: SharePrize[] = [
   {
-    id: 'ps5',
-    title: 'بلايستيشن 5',
-    titleEn: 'PlayStation 5',
-    subtitle: 'أحدث جهاز بلايستيشن وأصلي 100%',
-    subtitleEn: 'Latest PS5 console — 100% authentic',
-    imageUrl: null,
-  },
-  {
-    id: 'kit',
-    title: 'تيشرت وحذاء كرة قدم',
-    titleEn: 'Jersey & football boots',
-    subtitle: 'المقاس الذي يناسبك',
-    subtitleEn: 'Your size',
-    imageUrl: null,
-  },
-  {
-    id: 'kit-2',
-    title: 'تيشرت وحذاء كرة قدم',
-    titleEn: 'Jersey & football boots',
-    subtitle: 'المقاس الذي يناسبك',
-    subtitleEn: 'Your size',
-    imageUrl: null,
-  },
-  {
     id: 'jersey',
-    title: 'تيشرت',
-    titleEn: 'Jersey',
-    subtitle: 'تيشرت لكرة القدم',
-    subtitleEn: 'Football jersey',
+    title: 'تيشيرت',
+    titleEn: 'Football shirt',
+    subtitle: 'تيشيرت كرة قدم للفائز بالمركز الأول',
+    subtitleEn: 'A football shirt for first place',
     imageUrl: null,
   },
   {
     id: 'jersey-2',
-    title: 'تيشرت',
-    titleEn: 'Jersey',
-    subtitle: 'تيشرت لكرة القدم',
-    subtitleEn: 'Football jersey',
-    imageUrl: null,
-  },
-  {
-    id: 'jersey-3',
-    title: 'تيشرت',
-    titleEn: 'Jersey',
-    subtitle: 'تيشرت لكرة القدم',
-    subtitleEn: 'Football jersey',
-    imageUrl: null,
-  },
-  {
-    id: 'jersey-4',
-    title: 'تيشرت',
-    titleEn: 'Jersey',
-    subtitle: 'تيشرت لكرة القدم',
-    subtitleEn: 'Football jersey',
+    title: 'قميص فريقك المفضل',
+    titleEn: 'Your favorite team shirt',
+    subtitle: 'للمركز الثاني والثالث',
+    subtitleEn: 'For 2nd and 3rd place',
     imageUrl: null,
   },
 ];
 
+function isPlayStationPrize(item: { id?: unknown; title?: unknown; titleEn?: unknown }): boolean {
+  const blob = `${item.id ?? ''} ${item.title ?? ''} ${item.titleEn ?? ''}`.toLowerCase();
+  return /ps5|playstation|بلايستيشن|بلاي\s*ستيشن/.test(blob);
+}
+
 function resolvePrizes(raw: Prisma.JsonValue | null): SharePrize[] {
   if (!Array.isArray(raw) || raw.length === 0) return DEFAULT_PRIZES;
+  const hasPlayStation = raw.some(
+    (item) => !!item && typeof item === 'object' && !Array.isArray(item) && isPlayStationPrize(item),
+  );
+  if (hasPlayStation) return DEFAULT_PRIZES;
   return raw
     .filter((item): item is Prisma.JsonObject => !!item && typeof item === 'object' && !Array.isArray(item))
     .map((item, index) => ({
@@ -1130,7 +1131,7 @@ export async function getCycleHistory(limit = 12): Promise<CycleSummary[]> {
   });
 }
 
-/** Resolve a cycle by its key ("2026-11-01", or "2026-W44" before 30-day cycles) for historical queries. */
+/** Resolve a cycle by its key ("2026-12-01", or an older monthly / ISO-week key) for historical queries. */
 export async function getCycleByWeekKey(weekKey: string) {
   return prisma.shareWinCycle.findUnique({ where: { weekKey } });
 }

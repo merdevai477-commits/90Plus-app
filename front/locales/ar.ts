@@ -1410,9 +1410,9 @@ export const ar = {
     wheelSpinningCta: 'جاري اللف...',
     wheelNote: 'لفة واحدة يوميًا فقط',
 
-    // الترتيب الشهري
-    weeklyTitle: 'الترتيب الشهري',
-    weeklySubtitle: 'شارك الان التطبيق مع أصدقائك لتدخل ضمن الترتيب الشهري وتربح جائزة',
+    // الترتيب الأسبوعي
+    weeklyTitle: 'الترتيب الأسبوعي',
+    weeklySubtitle: 'شارك التطبيق مع أصدقائك لتدخل ضمن الترتيب الأسبوعي وتربح تيشيرت',
     weeklyEndsIn: 'ينتهي بعد:',
     countdownRemaining: 'الوقت المتبقي على نهاية الترتيب',
     unitDays: 'أيام',
@@ -1426,16 +1426,17 @@ export const ar = {
     friendsUnit: 'صديق',
     pointsLabel: 'نقطة',
     leaderboardEmpty: 'لا يوجد ترتيب بعد — كن أول المشاركين!',
-    leaderboardCompetitors: '{count} مشارك هذا الشهر',
+    leaderboardCompetitors: '{count} مشارك هذا الأسبوع',
     leaderboardEnd: 'وصلت لنهاية الترتيب',
     boardUnit: 'صديق',
     close: 'إغلاق',
     backToRank: 'رجوع للرانك',
 
-    // الجوائز الشهرية
-    prizesTitle: 'الجوائز الشهرية',
-    prizesSubtitleLine1: 'جائزة جديدة كل شهر!',
+    // جائزة الأسبوع
+    prizesTitle: 'جائزة الأسبوع',
+    prizesSubtitleLine1: 'تيشيرت كرة قدم كل أسبوع!',
     prizesSubtitleLine2: ' شارك الان لتكون أنت الفائز',
+    winnerShirtTitle: 'تيشيرت',
     remainingMonthsTitle: 'باقي الفائزين',
     firstPlace: 'المركز الأول',
     secondThirdPlace: 'المركز الثاني والثالث',
@@ -1451,7 +1452,7 @@ export const ar = {
     referralHintLead: 'كل صديق يسجل من رابطك يمنحك ',
     referralHintXp: '1 XP',
     referralHintFull:
-      'كل صديق يسجل من خلال رابطك يمنحك نقاطاً إضافية، ويرفع ترتيبك، ومع كل تحميل جديد تقترب أكثر من الجائزة الشهرية.',
+      'كل صديق يسجل من خلال رابطك يمنحك نقاطاً إضافية، ويرفع ترتيبك، ومع كل تحميل جديد تقترب أكثر من تيشيرت الأسبوع.',
     linkCopied: 'تم نسخ الرابط',
     linkCopiedDetail: 'الصقه في محادثة — الترتيب يزيد لما صاحبك ينضم',
     copyFailed: 'تعذّر نسخ الرابط',
@@ -1462,7 +1463,7 @@ export const ar = {
     statsFriendsValue: '{count} صديق',
     statsCurrentPoints: 'نقاط الترتيب',
     statsRankingUnit: 'نقاط',
-    statsRankThisWeek: 'ترتيبك هذا الشهر',
+    statsRankThisWeek: 'ترتيبك هذا الأسبوع',
     statsShares: 'مشاركاتك',
     statsMyPoints: 'عدد نقاطي',
     statsYourShares: 'مرات مشاركتك',
@@ -1471,7 +1472,7 @@ export const ar = {
     // آخر فائز
     lastWinnerTitle: 'آخر فائز',
     lastWinnerViewStory: 'عرض القصة',
-    lastWinnerNone: 'لم يُتوّج فائز بعد — الشهر الأول لم ينتهِ',
+    lastWinnerNone: 'لم يُتوّج فائز بعد — الأسبوع لم ينتهِ',
     timeAgoHours: 'منذ {count} ساعة',
     timeAgoDays: 'منذ {count} يوم',
     timeAgoNow: 'الآن',

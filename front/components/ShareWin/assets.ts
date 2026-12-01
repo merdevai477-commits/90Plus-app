@@ -18,7 +18,7 @@ export const SW_ASSET = {
   dividerVertical: require('../../assets/images/share-win/divider-vertical.svg'),
   bell: require('../../assets/images/share-win/icon-bell.svg'),
 
-  // Section rules flanking "الجوائز الشهرية"
+  // Section rules flanking "جائزة الأسبوع"
   ruleLeft: require('../../assets/images/share-win/rule-left.svg'),
   ruleRight: require('../../assets/images/share-win/rule-right.svg'),
 
@@ -75,7 +75,6 @@ export const SW_ASSET = {
  * `DEFAULT_PRIZES`. A cycle that supplies its own `imageUrl` overrides these.
  */
 export const PRIZE_FALLBACK_IMAGE: Record<string, number> = {
-  ps5: require('../../assets/images/share-win/prize-ps5.jpg'),
   kit: require('../../assets/images/share-win/prize-kit.jpg'),
   'kit-2': require('../../assets/images/share-win/prize-kit.jpg'),
   jersey: require('../../assets/images/share-win/prize-jersey-sm.jpg'),
@@ -87,12 +86,10 @@ export const PRIZE_FALLBACK_IMAGE: Record<string, number> = {
   'boots-pro': require('../../assets/images/share-win/prize-jersey-sm.jpg'),
 };
 
-/** Ordered fallbacks: 1st PS5, 2nd/3rd kit, then jerseys only. */
+/** Ordered fallbacks: shirts only. The weekly winner's prize is a football shirt. */
 export const PRIZE_FALLBACK_ORDER = [
-  require('../../assets/images/share-win/prize-ps5.jpg'),
-  require('../../assets/images/share-win/prize-kit.jpg'),
-  require('../../assets/images/share-win/prize-kit.jpg'),
   require('../../assets/images/share-win/prize-jersey-sm.jpg'),
+  require('../../assets/images/share-win/prize-kit.jpg'),
   require('../../assets/images/share-win/prize-jersey-sm.jpg'),
 ];
 
