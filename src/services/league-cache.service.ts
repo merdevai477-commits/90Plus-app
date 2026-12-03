@@ -12,6 +12,8 @@ class LeagueCacheService {
     private leagueCache: any[] | null = null;
     private lastUpdate = 0;
     private readonly CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+    /** leagueId -> payload last written by this process, so unchanged 365 leagues are not rewritten every batch. */
+    private readonly scores365LeagueSignatures = new Map<number, string>();
 
     /**
      * Get all leagues (from cache, DB, or API)
@@ -115,45 +117,48 @@ class LeagueCacheService {
     ): Promise<void> {
         if (!records.length) return;
 
-        const operations = records.map((r) =>
-            (prisma as any).cachedLeague.upsert({
-                where: { leagueId: r.leagueId },
-                update: {
-                    name: r.name,
-                    country: r.country,
-                    logo: r.logo,
-                    type: 'league',
-                    fullData: r.fullData ?? {
-                        leagueId: r.leagueId,
-                        name: r.name,
-                        country: r.country,
-                        logo: r.logo,
-                        hasStandings: r.hasStandings ?? false,
-                        source: '365scores',
-                    },
-                    updatedAt: new Date(),
-                },
-                create: {
+        const changed = records
+            .map((r) => {
+                const fullData = r.fullData ?? {
                     leagueId: r.leagueId,
                     name: r.name,
                     country: r.country,
                     logo: r.logo,
-                    type: 'league',
-                    fullData: r.fullData ?? {
-                        leagueId: r.leagueId,
-                        name: r.name,
-                        country: r.country,
-                        logo: r.logo,
-                        hasStandings: r.hasStandings ?? false,
-                        source: '365scores',
-                    },
-                },
-            }),
-        );
+                    hasStandings: r.hasStandings ?? false,
+                    source: '365scores',
+                };
+                const signature = JSON.stringify([r.name, r.country, r.logo, fullData]);
+                return { r, fullData, signature };
+            })
+            .filter(({ r, signature }) => this.scores365LeagueSignatures.get(r.leagueId) !== signature);
+        if (!changed.length) return;
 
         const chunkSize = 10;
-        for (let i = 0; i < operations.length; i += chunkSize) {
-            await Promise.all(operations.slice(i, i + chunkSize));
+        for (let i = 0; i < changed.length; i += chunkSize) {
+            await Promise.all(
+                changed.slice(i, i + chunkSize).map(async ({ r, fullData, signature }) => {
+                    await (prisma as any).cachedLeague.upsert({
+                        where: { leagueId: r.leagueId },
+                        update: {
+                            name: r.name,
+                            country: r.country,
+                            logo: r.logo,
+                            type: 'league',
+                            fullData,
+                            updatedAt: new Date(),
+                        },
+                        create: {
+                            leagueId: r.leagueId,
+                            name: r.name,
+                            country: r.country,
+                            logo: r.logo,
+                            type: 'league',
+                            fullData,
+                        },
+                    });
+                    this.scores365LeagueSignatures.set(r.leagueId, signature);
+                }),
+            );
         }
     }
 

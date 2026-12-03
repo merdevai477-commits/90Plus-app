@@ -3555,25 +3555,26 @@ async function sync365SyntheticLiveSnapshotsAsLeader(
   if (options?.gameIds?.length) {
     targetIds = [...new Set(options.gameIds)].slice(0, SYNTHETIC_LIVE_BATCH);
   } else if (options?.favoritedOnly) {
-    const favorites = await prisma.favoriteMatch.findMany({
-      where: { notifiedEnd: false },
-      select: { apiMatchId: true },
-      distinct: ['apiMatchId'],
-      take: SYNTHETIC_LIVE_BATCH * 2,
-    });
-    const favoriteIds = favorites.map((row) => row.apiMatchId);
-    if (!favoriteIds.length) return 0;
-    const rows = await prisma.cachedFixture.findMany({
+    // Start from live rows: notifiedEnd=false favorites include hundreds of long-finished matches.
+    const liveRows = await prisma.cachedFixture.findMany({
       where: {
-        fixtureId: { in: favoriteIds },
         leagueId: { gte: SCORES365_LEAGUE_ID_OFFSET },
         status: { in: [...SYNTHETIC_LIVE_STATUSES] },
       },
       select: { fixtureId: true },
       orderBy: { updatedAt: 'asc' },
-      take: SYNTHETIC_LIVE_BATCH,
     });
-    targetIds = rows.map((row) => row.fixtureId);
+    if (!liveRows.length) return 0;
+    const favorites = await prisma.favoriteMatch.findMany({
+      where: { apiMatchId: { in: liveRows.map((row) => row.fixtureId) }, notifiedEnd: false },
+      select: { apiMatchId: true },
+      distinct: ['apiMatchId'],
+    });
+    const favoritedIds = new Set(favorites.map((row) => row.apiMatchId));
+    targetIds = liveRows
+      .map((row) => row.fixtureId)
+      .filter((id) => favoritedIds.has(id))
+      .slice(0, SYNTHETIC_LIVE_BATCH);
   } else {
     const { read365LiveFixtureIds } = await import('./live-fixture-cache.service');
     targetIds = (await read365LiveFixtureIds()).slice(0, SYNTHETIC_LIVE_BATCH);

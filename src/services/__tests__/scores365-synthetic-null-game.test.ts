@@ -407,6 +407,43 @@ describe('365 synthetic refresh does not invent FT from a null game', () => {
     await expect(readLiveFixturesList()).resolves.toEqual([]);
   });
 
+  it('refreshes only live fixtures that still have an active favorite', async () => {
+    const watched = 4_751_211;
+    const unwatched = 4_751_212;
+    seedLive(watched);
+    mockedPrisma.cachedFixture.findMany.mockImplementationOnce(async () => [
+      { fixtureId: unwatched },
+      { fixtureId: watched },
+    ]);
+    mockedPrisma.favoriteMatch.findMany.mockResolvedValueOnce([{ apiMatchId: watched }]);
+    scripts.set(watched, { kind: 'http', status: 404, body: {} });
+
+    await expect(
+      sync365SyntheticLiveSnapshots({ language: 'en', favoritedOnly: true }),
+    ).resolves.toBe(0);
+
+    expect(mockedPrisma.favoriteMatch.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { apiMatchId: { in: [unwatched, watched] }, notifiedEnd: false },
+      }),
+    );
+    const requestedGameIds = (global.fetch as jest.Mock).mock.calls
+      .map(([url]) => String(url))
+      .filter((url) => url.includes('/web/game/'))
+      .map((url) => Number(new URL(url).searchParams.get('gameId')));
+    expect(requestedGameIds).toEqual([watched]);
+    expectStillLive(watched);
+  });
+
+  it('skips the favorites lookup when no 365 fixture is live', async () => {
+    await expect(
+      sync365SyntheticLiveSnapshots({ language: 'en', favoritedOnly: true }),
+    ).resolves.toBe(0);
+
+    expect(mockedPrisma.favoriteMatch.findMany).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('does nothing to the live row when the synthetic refresher is disabled', async () => {
     const id = 4_751_208;
     seedLive(id);
