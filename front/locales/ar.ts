@@ -2388,6 +2388,7 @@ export const ar = {
       rankA11y: 'المركز {rank}',
       leadWeek: 'من يتصدر هذا الأسبوع؟',
       leadAll: 'من يتصدر الترتيب؟',
+      weekPoints: 'نقاط هذا الأسبوع',
       restTitle: 'باقي المشاركين',
       viewAll: 'عرض الكل',
       viewDetails: 'عرض التفاصيل',

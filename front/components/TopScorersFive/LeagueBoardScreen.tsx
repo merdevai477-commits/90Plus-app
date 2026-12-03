@@ -139,7 +139,6 @@ export default function LeagueBoardScreen() {
 
   const [index, setIndex] = useState(initialIndex);
   const [tab, setTab] = useState<TsfTabKey>('pitch');
-  const [period, setPeriod] = useState<'week' | 'all'>('all');
   const [lineups, setLineups] = useState<Partial<Record<TsfCompetitionKey, TsfApiLineup>>>({});
   const [pickerSlot, setPickerSlot] = useState<string | null>(null);
   const [players, setPlayers] = useState<TsfApiPlayer[]>([]);
@@ -465,8 +464,14 @@ export default function LeagueBoardScreen() {
         <LeagueRanking
           colors={colors}
           isDark={isDark}
-          period={period}
-          onPeriod={setPeriod}
+          competition={competition}
+          leagues={pages}
+          onCompetition={(key) => {
+            const next = TSF_COMPETITIONS.indexOf(key);
+            if (next < 0) return;
+            setIndex(next);
+            if (!focusedLeague) listRef.current?.scrollToIndex({ index: next, animated: false });
+          }}
           isSignedIn={!!isSignedIn}
           getToken={() => getTokenRef.current()}
           onPick={() => setTab('pitch')}
@@ -851,8 +856,9 @@ function mergeFixtureRow(a: TsfApiFixture, b: TsfApiFixture): TsfApiFixture {
 function LeagueRanking({
   colors,
   isDark,
-  period,
-  onPeriod,
+  competition,
+  leagues,
+  onCompetition,
   isSignedIn,
   getToken,
   onPick,
@@ -860,8 +866,9 @@ function LeagueRanking({
 }: {
   colors: TsfColors;
   isDark: boolean;
-  period: 'week' | 'all';
-  onPeriod: (period: 'week' | 'all') => void;
+  competition: TsfCompetitionKey;
+  leagues: readonly TsfCompetitionKey[];
+  onCompetition: (key: TsfCompetitionKey) => void;
   isSignedIn: boolean;
   getToken: () => Promise<string | null>;
   onPick: () => void;
@@ -874,46 +881,41 @@ function LeagueRanking({
   const fontMedium = useAppFont(500);
   const insets = useSafeAreaInsets();
   const [board, setBoard] = useState<TsfApiLeaderboard | null>(null);
-  const [leagueSplit, setLeagueSplit] = useState<{ leagueKey: string; total: number }[] | null>(null);
+  const [loadedLeague, setLoadedLeague] = useState<TsfCompetitionKey | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
 
   useEffect(() => {
+    setShowAll(false);
     if (!isSignedIn) return;
     let cancelled = false;
+    setLoadedLeague(null);
     (async () => {
       try {
         const token = await getTokenRef.current();
         if (!token) return;
-        const data = await topScorersFiveService.getLeaderboard(token, period, 50, 'europe', undefined, true);
-        if (!cancelled) setBoard(data);
+        const tournament = competition === 'egypt' ? 'egypt' : 'europe';
+        const data = await topScorersFiveService.getLeaderboard(token, 'week', 50, tournament, competition);
+        if (!cancelled) {
+          setBoard(data);
+          setLoadedLeague(competition);
+        }
       } catch (error) {
         logger.warn('[TopScorersFive] leaderboard load failed', error);
+        if (!cancelled) setLoadedLeague(competition);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isSignedIn, period]);
+  }, [competition, isSignedIn]);
 
-  const loadSplit = async () => {
-    const token = await getTokenRef.current();
-    if (!token) return;
-    const [europe, egypt] = await Promise.all([
-      topScorersFiveService.getScore(token, 'europe'),
-      topScorersFiveService.getScore(token, 'egypt'),
-    ]);
-    const rows = [...(europe?.leagues ?? []), ...(egypt?.leagues ?? [])];
-    setLeagueSplit(rows.map((row) => ({ leagueKey: row.leagueKey, total: row.total })));
-  };
-
-  const [showAll, setShowAll] = useState(false);
-  const ordered = [board?.entries[1], board?.entries[0], board?.entries[2]].filter((row) => row != null);
-  const rest = board?.entries.slice(3) ?? [];
+  const shown = loadedLeague === competition ? board : null;
+  const ordered = [shown?.entries[1], shown?.entries[0], shown?.entries[2]].filter((row) => row != null);
+  const rest = shown?.entries.slice(3) ?? [];
   const visibleRest = showAll ? rest : rest.slice(0, 6);
-  const total = board?.me?.xp ?? 0;
-  const splitSum = (leagueSplit ?? []).reduce((sum, row) => sum + row.total, 0);
-  const splitOrder = ['pl', 'laliga', 'seriea', 'bundesliga', 'ligue1', 'egypt', 'egypt1'];
+  const total = shown?.me?.xp ?? 0;
 
   return (
     <>
@@ -922,50 +924,66 @@ function LeagueRanking({
         contentContainerStyle={{ padding: 16, paddingBottom: tsfNavBottom(insets.bottom) + 88, gap: 14 }}
       >
         <TsfPointsHero
-          title={copy.ranking.totalPoints}
+          title={copy.ranking.weekPoints}
           points={total}
           unit={copy.pick.pointUnit}
-          leagueCount={copy.ranking.leagueCount.replace('{count}', '6')}
+          leagueCount={leagueName(competition)}
           detailsLabel={copy.ranking.viewDetails}
-          onDetails={() => void loadSplit()}
           rtl={language === 'ar'}
           titleFont={fontBold}
           valueFont={fontBold}
           bodyFont={fontSemi}
         />
 
-        <View style={styles.periodButtons}>
-          {(['week', 'all'] as const).map((key) => {
-            const active = period === key;
-            const label = key === 'week' ? copy.ranking.weekButton : copy.ranking.filterAll;
-            return (
-              <TouchableOpacity
-                key={key}
-                onPress={() => onPeriod(key)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={[
-                  styles.periodButton,
-                  {
-                    backgroundColor: active ? colors.purple : colors.card,
-                    borderColor: active ? colors.purple : colors.border,
-                  },
-                ]}
-              >
-                <Text style={{ color: active ? colors.onPurple : colors.text, fontFamily: fontSemi }}>{label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        {leagues.length > 1 ? (
+          <ScrollView
+            horizontal
+            nestedScrollEnabled
+            showsHorizontalScrollIndicator={false}
+            style={styles.leagueChipScroll}
+            contentContainerStyle={styles.leagueChips}
+          >
+            {leagues.map((key) => {
+              const active = key === competition;
+              return (
+                <TouchableOpacity
+                  key={key}
+                  onPress={() => {
+                    setShowAll(false);
+                    onCompetition(key);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={leagueName(key)}
+                  style={[
+                    styles.leagueChip,
+                    {
+                      backgroundColor: active ? colors.purple : colors.card,
+                      borderColor: active ? colors.purple : colors.border,
+                    },
+                  ]}
+                >
+                  <Image source={CREST[key]} style={styles.leagueChipCrest} contentFit="contain" />
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: active ? colors.onPurple : colors.text, fontFamily: fontSemi, fontSize: 13 }}
+                  >
+                    {leagueName(key)}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        ) : null}
         <Text style={[styles.leadTitle, { color: colors.text, fontFamily: fontBold }]}>
-          {period === 'week' ? copy.ranking.leadWeek : copy.ranking.leadAll}
+          {copy.ranking.leadWeek}
         </Text>
 
-        {(board?.entries.length ?? 0) === 0 ? (
+        {!isSignedIn || (shown != null && shown.entries.length === 0) ? (
           <TouchableOpacity onPress={onPick}>
             <Text style={{ color: colors.muted, textAlign: 'center', fontFamily: fontMedium }}>{copy.ranking.emptyTitle}</Text>
           </TouchableOpacity>
-        ) : (
+        ) : shown == null ? null : (
           <>
             <View style={styles.podium}>
               {ordered.map((entry) => {
@@ -1003,7 +1021,7 @@ function LeagueRanking({
             </View>
 
             {visibleRest.map((entry) => {
-              const mine = entry.userId === board?.me?.userId;
+              const mine = entry.userId === shown?.me?.userId;
               return (
                 <View
                   key={entry.userId}
@@ -1051,47 +1069,6 @@ function LeagueRanking({
           </>
         )}
       </ScrollView>
-      <Modal visible={leagueSplit != null} transparent animationType="fade" onRequestClose={() => setLeagueSplit(null)}>
-        <Pressable style={styles.scrim} onPress={() => setLeagueSplit(null)}>
-          <Pressable style={styles.pointsSheet} onPress={() => undefined}>
-            <View style={styles.helpHead}>
-              <TouchableOpacity onPress={() => setLeagueSplit(null)} style={styles.helpIconBtn} accessibilityRole="button">
-                <Ionicons name="close" size={16} color="#6A2BD9" />
-              </TouchableOpacity>
-              <View style={styles.helpChip}>
-                <Text style={[styles.helpChipText, { fontFamily: fontSemi }]}>{copy.pick.pointsDetails}</Text>
-              </View>
-              <View style={styles.helpIconBtn}>
-                <Ionicons name="star" size={16} color="#6A2BD9" />
-              </View>
-            </View>
-            <ScrollView contentContainerStyle={{ gap: 10, paddingBottom: 8 }}>
-              {[...(leagueSplit ?? [])]
-                .sort((a, b) => splitOrder.indexOf(a.leagueKey) - splitOrder.indexOf(b.leagueKey))
-                .map((row) => {
-                  const pct = splitSum > 0 ? ((row.total / splitSum) * 100).toFixed(1) : '0';
-                  const crestKey = row.leagueKey === 'egypt' ? 'egypt1' : row.leagueKey;
-                  const crest = CREST[crestKey as TsfCompetitionKey];
-                  return (
-                    <View key={row.leagueKey} style={styles.splitRow}>
-                      <View style={styles.pointsPill}>
-                        <Text style={[styles.pointsPillUnit, { fontFamily: fontMedium, color: '#6A2BD9' }]}>{copy.pick.pointUnit}</Text>
-                        <Text style={[styles.pointsPillValue, { fontFamily: fontBold, color: '#4B1FA3' }]}>{row.total}</Text>
-                      </View>
-                      <View style={styles.rankName}>
-                        <Text style={{ color: '#24104E', fontFamily: fontBold, textAlign: 'right' }}>{leagueName(row.leagueKey)}</Text>
-                        <Text style={{ color: '#6B7280', fontFamily: fontMedium, textAlign: 'right', fontSize: 11 }}>
-                          {copy.pick.pointsShare.replace('{pct}', pct)}
-                        </Text>
-                      </View>
-                      {crest ? <Image source={crest} style={styles.splitCrest} contentFit="contain" /> : null}
-                    </View>
-                  );
-                })}
-            </ScrollView>
-          </Pressable>
-        </Pressable>
-      </Modal>
     </>
   );
 }
@@ -1355,6 +1332,19 @@ const styles = StyleSheet.create({
     zIndex: 3,
     maxWidth: '92%',
   },
+  leagueChipScroll: { flexGrow: 0 },
+  leagueChips: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
+  leagueChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: 180,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+  },
+  leagueChipCrest: { width: 18, height: 18 },
   periodButtons: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
   periodButton: {
     minWidth: 108,

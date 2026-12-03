@@ -2433,6 +2433,7 @@ export const en = {
       rankA11y: 'Rank {rank}',
       leadWeek: 'Who leads this week?',
       leadAll: 'Who leads the ranking?',
+      weekPoints: "This week's points",
       restTitle: 'Everyone else',
       viewAll: 'View all',
       viewDetails: 'View details',
