@@ -12,6 +12,9 @@ export const KING_PURPLE_DEEP = '#513690';
 export const KING_CARD = '#16082E';
 export const KING_LINE = 'rgba(27,15,57,0.8)';
 
+/** King of Predictions and King of Results each show this many matches a day. */
+export const KING_DAILY_MATCH_LIMIT = 10;
+
 export type KingRouteMode = 'game' | 'results';
 
 export function toApiMode(mode: KingRouteMode): 'winner' | 'exact' {
@@ -84,7 +87,7 @@ export function peekKingMatches(
 ): { matches: Match[]; calendar: KingCalendar | null } | null {
   const hit = kingMatchesCache.get(dateKey);
   if (!hit) return null;
-  return { matches: hit.matches, calendar: hit.calendar };
+  return { matches: hit.matches.slice(0, KING_DAILY_MATCH_LIMIT), calendar: hit.calendar };
 }
 
 export function prefetchKingMatches(dateKey: string): void {
@@ -111,7 +114,10 @@ export async function fetchKingMatches(
         fresh: options?.force === true,
       });
       const result = {
-        matches: mapFixturesToMatches(fixtures as Parameters<typeof mapFixturesToMatches>[0]),
+        matches: mapFixturesToMatches(fixtures as Parameters<typeof mapFixturesToMatches>[0]).slice(
+          0,
+          KING_DAILY_MATCH_LIMIT,
+        ),
         calendar,
       };
       kingMatchesCache.set(dateKey, { ...result, at: Date.now() });

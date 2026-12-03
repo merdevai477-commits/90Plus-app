@@ -147,7 +147,7 @@ export async function getKingDailySlateIds(day: string): Promise<number[]> {
     orderBy: [{ sortOrder: 'asc' }, { apiMatchId: 'asc' }],
     select: { apiMatchId: true },
   });
-  return rows.map((row) => row.apiMatchId);
+  return rows.map((row) => row.apiMatchId).slice(0, KING_DAILY_MATCH_LIMIT);
 }
 
 export interface SetKingDailySlateResult {
@@ -409,6 +409,10 @@ async function buildKingDailyMatches(day: string): Promise<unknown[]> {
  * in the list; only the prediction button closes.
  * `fresh` skips the short memory copy (pull to refresh) and still uses the slate read.
  */
+function capKingDailyRows(rows: unknown[]): unknown[] {
+  return rows.slice(0, KING_DAILY_MATCH_LIMIT);
+}
+
 export async function getKingDailyMatches(
   dateString?: string,
   options?: { fresh?: boolean },
@@ -422,20 +426,23 @@ export async function getKingDailyMatches(
       && hit.generation === generation
       && Date.now() - hit.at < kingListTtlMs(day, hit.rows.length)
     ) {
-      return hit.rows;
+      return capKingDailyRows(hit.rows);
     }
     const pending = kingListInflight.get(day);
-    if (pending && pending.generation === generation) return pending.promise;
+    if (pending && pending.generation === generation) {
+      return pending.promise.then(capKingDailyRows);
+    }
   }
 
   const ticket = ++kingListTicket;
   kingListLatestTicket.set(day, ticket);
   const promise = buildKingDailyMatches(day)
     .then((rows) => {
+      const capped = capKingDailyRows(rows);
       if (kingListGeneration === generation && kingListLatestTicket.get(day) === ticket) {
-        kingListCache.set(day, { at: Date.now(), rows, generation });
+        kingListCache.set(day, { at: Date.now(), rows: capped, generation });
       }
-      return rows;
+      return capped;
     })
     .finally(() => {
       const current = kingListInflight.get(day);

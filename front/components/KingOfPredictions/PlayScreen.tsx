@@ -278,7 +278,7 @@ export function KingPlayScreen({
     setToast({
       variant: 'success',
       title: pickFor(matchId) ? copy.updated : copy.saved,
-      pick: isGame ? pickName : `${home} - ${away}`,
+      pick: isGame ? pickName : `${away} - ${home}`,
       caption: `${teamName(match.awayTeam)} ${copy.vs} ${teamName(match.homeTeam)}`,
     });
 
@@ -579,12 +579,12 @@ export function KingPlayScreen({
                 <Text style={[styles.pickHint, { color: theme.muted, fontFamily: fontMedium }]}>{copy.pickWinner}</Text>
                 <View style={styles.pickRow}>
                   <PickTeam
-                    name={teamName(sheetMatch.homeTeam)}
-                    logo={sheetMatch.homeTeam.logo}
-                    selected={sheetPick === 'home'}
+                    name={teamName(sheetMatch.awayTeam)}
+                    logo={sheetMatch.awayTeam.logo}
+                    selected={sheetPick === 'away'}
                     theme={theme}
                     font={fontSemi}
-                    onPress={() => setSheetPick('home')}
+                    onPress={() => setSheetPick('away')}
                   />
                   <View style={styles.pickMid}>
                     <Pressable onPress={() => setSheetPick('draw')} accessibilityLabel={copy.draw}>
@@ -618,32 +618,32 @@ export function KingPlayScreen({
                     </Text>
                   </View>
                   <PickTeam
-                    name={teamName(sheetMatch.awayTeam)}
-                    logo={sheetMatch.awayTeam.logo}
-                    selected={sheetPick === 'away'}
+                    name={teamName(sheetMatch.homeTeam)}
+                    logo={sheetMatch.homeTeam.logo}
+                    selected={sheetPick === 'home'}
                     theme={theme}
                     font={fontSemi}
-                    onPress={() => setSheetPick('away')}
+                    onPress={() => setSheetPick('home')}
                   />
                 </View>
               </>
             ) : sheetMatch ? (
               <>
                 <View style={styles.sheetTeams}>
-                  <SheetTeam name={teamName(sheetMatch.homeTeam)} logo={sheetMatch.homeTeam.logo} theme={theme} font={fontSemi} />
+                  <SheetTeam name={teamName(sheetMatch.awayTeam)} logo={sheetMatch.awayTeam.logo} theme={theme} font={fontSemi} />
                   <View style={styles.sheetMid}>
                     <Text style={[styles.sheetVs, { color: theme.primary, fontFamily: fontSemi }]}>{copy.vs}</Text>
                     <Text style={[styles.sheetTime, { color: theme.muted, fontFamily: fontMedium }]}>
                       {sheetMatch.time || ''}
                     </Text>
                   </View>
-                  <SheetTeam name={teamName(sheetMatch.awayTeam)} logo={sheetMatch.awayTeam.logo} theme={theme} font={fontSemi} />
+                  <SheetTeam name={teamName(sheetMatch.homeTeam)} logo={sheetMatch.homeTeam.logo} theme={theme} font={fontSemi} />
                 </View>
                 <Text style={[styles.resultTitle, { color: theme.ink, fontFamily: fontSemi }]}>{copy.matchResult}</Text>
                 <View style={styles.scoreRow}>
-                  <ScoreInput value={homeText} onChange={setHomeText} theme={theme} font={fontBold} />
-                  <Text style={[styles.scoreColon, { color: theme.muted, fontFamily: fontSemi }]}>:</Text>
                   <ScoreInput value={awayText} onChange={setAwayText} theme={theme} font={fontBold} />
+                  <Text style={[styles.scoreColon, { color: theme.muted, fontFamily: fontSemi }]}>:</Text>
+                  <ScoreInput value={homeText} onChange={setHomeText} theme={theme} font={fontBold} />
                 </View>
               </>
             ) : null}

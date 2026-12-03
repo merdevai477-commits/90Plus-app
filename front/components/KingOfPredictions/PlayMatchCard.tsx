@@ -135,7 +135,7 @@ export function PlayMatchCard({
 
   const actualScore =
     match.score.home != null && match.score.away != null
-      ? `${match.score.home} - ${match.score.away}`
+      ? `${match.score.away} - ${match.score.home}`
       : '0 - 0';
 
   const resultCaption = useMemo(() => {
@@ -195,7 +195,7 @@ export function PlayMatchCard({
 
       {settled ? (
         <View style={styles.settledRow}>
-          <TeamBlock logo={match.homeTeam.logo} name={null} size={54} />
+          <TeamBlock logo={match.awayTeam.logo} name={null} size={54} />
           <View style={styles.settledMid}>
             {phase === 'postponed' ? (
               <Text style={[styles.scoreBig, { color: theme.badgeWaitText, fontFamily: fonts.semi }]}>{copy.postponed}</Text>
@@ -213,22 +213,22 @@ export function PlayMatchCard({
               <Ionicons name={pickBadgeLook(phase, theme).icon} size={10} color={pickBadgeLook(phase, theme).text} />
             </View>
           </View>
-          <TeamBlock logo={match.awayTeam.logo} name={null} size={54} />
+          <TeamBlock logo={match.homeTeam.logo} name={null} size={54} />
         </View>
       ) : (
         <>
           <View style={styles.teamsRow}>
             <TeamBlock
-              logo={match.homeTeam.logo}
-              name={!isGame ? homeName : null}
+              logo={match.awayTeam.logo}
+              name={!isGame ? awayName : null}
               size={44}
               nameColor={theme.ink}
               font={fonts.semi}
             />
             <Text style={[styles.vs, { color: theme.vs, fontFamily: fonts.semi }]}>{copy.vs}</Text>
             <TeamBlock
-              logo={match.awayTeam.logo}
-              name={!isGame ? awayName : null}
+              logo={match.homeTeam.logo}
+              name={!isGame ? homeName : null}
               size={44}
               nameColor={theme.ink}
               font={fonts.semi}
@@ -238,8 +238,8 @@ export function PlayMatchCard({
           {isGame ? (
             <View style={styles.choices}>
               <Choice
-                label={copy.winOf.replace('{team}', homeName)}
-                selected={winnerSide === 'home'}
+                label={copy.winOf.replace('{team}', awayName)}
+                selected={winnerSide === 'away'}
                 theme={theme}
                 font={fonts.semi}
               />
@@ -251,8 +251,8 @@ export function PlayMatchCard({
                 showX
               />
               <Choice
-                label={copy.winOf.replace('{team}', awayName)}
-                selected={winnerSide === 'away'}
+                label={copy.winOf.replace('{team}', homeName)}
+                selected={winnerSide === 'home'}
                 theme={theme}
                 font={fonts.semi}
               />
@@ -261,17 +261,17 @@ export function PlayMatchCard({
             <View style={styles.scoreBlock}>
               <View style={styles.scoreRow}>
                 <ScoreBox
-                  value={homeScore}
-                  theme={theme}
-                  font={fonts.bold}
-                  filled={winnerSide === 'home' || winnerSide === 'draw'}
-                />
-                <Text style={[styles.colon, { color: theme.muted, fontFamily: fonts.semi }]}>:</Text>
-                <ScoreBox
                   value={awayScore}
                   theme={theme}
                   font={fonts.bold}
                   filled={winnerSide === 'away' || winnerSide === 'draw'}
+                />
+                <Text style={[styles.colon, { color: theme.muted, fontFamily: fonts.semi }]}>:</Text>
+                <ScoreBox
+                  value={homeScore}
+                  theme={theme}
+                  font={fonts.bold}
+                  filled={winnerSide === 'home' || winnerSide === 'draw'}
                 />
               </View>
               {resultCaption ? (
