@@ -451,6 +451,15 @@ function colMinWidth(text: string, isHeader: boolean): number {
   return Math.max(base, Math.min(len * 7.2 + 28, 220));
 }
 
+/** Scores, "Home vs Away", and dates must not be reordered by the Arabic bubble. */
+function tableCellDirection(text: string): Pick<TextStyle, 'textAlign' | 'writingDirection'> {
+  const plain = text.replace(/[\u2066-\u2069\u200e\u200f]/g, '');
+  if (/\d\s*[-–]\s*\d/.test(plain) || /\svs\s/i.test(plain) || /\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}/.test(plain)) {
+    return { textAlign: 'left', writingDirection: 'ltr' };
+  }
+  return getTextDirectionStyles(text);
+}
+
 function TableCellText({
   text,
   style,
@@ -461,7 +470,7 @@ function TableCellText({
   bubbleStyles: MessageBubbleStyles;
 }) {
   return (
-    <Text style={[style, getTextDirectionStyles(text)]}>
+    <Text style={[style, tableCellDirection(text)]}>
       {renderInline(text, s)}
     </Text>
   );

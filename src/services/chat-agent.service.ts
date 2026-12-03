@@ -396,10 +396,8 @@ function formatTeamMatchReply(parsed: any, language: MessageLanguage): string | 
   const as = match.score?.away;
   const score = hs != null && as != null ? `${hs}–${as}` : language === 'en' ? 'TBD' : 'لسه';
   const league = match.league ? ` · ${match.league}` : '';
-  const header =
-    language === 'en'
-      ? `**${match.home} ${score} ${match.away}**${league}`
-      : `**${match.home} ${score} ${match.away}**${league}`;
+  const line = ltrIsolate(`${match.home} ${score} ${match.away}`);
+  const header = `**${line}**${league}`;
 
   const events = Array.isArray(parsed.events) ? parsed.events : [];
   const goals = events.filter((e: any) => {
@@ -559,17 +557,34 @@ function shouldRequireTools(message: string): boolean {
   );
 }
 
+/** Keep "Home 2-1 Away" and dates in source order inside Arabic (RTL) bubbles. */
+function ltrIsolate(value: string): string {
+  return `\u2066${value}\u2069`;
+}
+
+/** Read the clock from the ISO string. `new Date()` would shift it by timezone. */
+function formatKickoffLabel(iso: string): string {
+  const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/);
+  if (!match) return iso.slice(0, 16).replace('T', ' ');
+  const [, year, month, day, hour, minute] = match;
+  return `${day}/${month}/${year} ${hour}:${minute}`;
+}
+
+function formatScoreline(home: string, away: string, homeGoals: string | number, awayGoals: string | number): string {
+  return ltrIsolate(`${home} ${homeGoals}-${awayGoals} ${away}`);
+}
+
 function formatCompactMatch(m: any): string | null {
   if (!m || (typeof m !== 'object')) return null;
   const home = String(m.home ?? '').trim();
   const away = String(m.away ?? '').trim();
   if (!home && !away) return null;
-  const pair = `${home || '—'} vs ${away || '—'}`;
   const hs = m.score?.home;
   const as = m.score?.away;
-  if (hs != null && as != null) return `${pair} (${hs}-${as})`;
-  const kickoff = typeof m.kickoff === 'string' ? m.kickoff.slice(0, 16).replace('T', ' ') : '';
-  return kickoff ? `${pair} — ${kickoff}` : pair;
+  if (hs != null && as != null) return formatScoreline(home || '—', away || '—', hs, as);
+  const pair = `${home || '—'} vs ${away || '—'}`;
+  const kickoff = typeof m.kickoff === 'string' ? formatKickoffLabel(m.kickoff) : '';
+  return ltrIsolate(kickoff ? `${pair} — ${kickoff}` : pair);
 }
 
 const INFO_REQUEST_RE =
@@ -683,17 +698,19 @@ export function formatEntityBrief(parsed: any, language: MessageLanguage): strin
     const notables: string[] = Array.isArray(parsed.notablePlayers)
       ? parsed.notablePlayers.filter(Boolean).slice(0, 6)
       : [];
+    const finished: any[] = Array.isArray(parsed.recentMatches?.finished)
+      ? parsed.recentMatches.finished
+      : [];
+    const scorelines = finished
+      .slice(0, 5)
+      .filter((m) => m?.home && m?.away && m?.score?.home != null && m?.score?.away != null)
+      .map((m) => formatScoreline(String(m.home), String(m.away), m.score.home, m.score.away));
     const formRows: Array<{ result?: string; opponent?: string; score?: string }> =
-      Array.isArray(parsed.form) && parsed.form.length
-        ? parsed.form.slice(0, 5)
-        : (parsed.recentMatches?.finished ?? []).slice(0, 5).map((m: any) => ({
-            result: '',
-            opponent: [m.home, m.away].filter(Boolean).join(' vs '),
-            score:
-              m.score?.home != null && m.score?.away != null
-                ? `${m.score.home}-${m.score.away}`
-                : '',
-          }));
+      scorelines.length
+        ? []
+        : Array.isArray(parsed.form)
+          ? parsed.form.slice(0, 5)
+          : [];
     const nextMatch = formatCompactMatch(
       facts.nextMatch ??
         parsed.recentMatches?.live?.[0] ??
@@ -704,16 +721,23 @@ export function formatEntityBrief(parsed: any, language: MessageLanguage): strin
     );
 
     const formTable =
-      formRows.length >= 2
+      scorelines.length >= 1
         ? [
-            en ? '| Result | Opponent | Score |' : '| الحالة | الخصم | النتيجة |',
-            '| --- | --- | --- |',
-            ...formRows.map((r) => {
-              const result = r.result && r.result !== '?' ? r.result : '—';
-              return `| ${result} | ${r.opponent || '—'} | ${r.score || '—'} |`;
-            }),
+            en ? '| Match |' : '| المباراة |',
+            '| --- |',
+            ...scorelines.map((line) => `| ${line} |`),
           ].join('\n')
-        : null;
+        : formRows.length >= 2
+          ? [
+              en ? '| Result | Opponent | Score |' : '| الحالة | الخصم | النتيجة |',
+              '| --- | --- | --- |',
+              ...formRows.map((r) => {
+                const result = r.result && r.result !== '?' ? r.result : '—';
+                const score = r.score ? ltrIsolate(r.score) : '—';
+                return `| ${result} | ${r.opponent || '—'} | ${score} |`;
+              }),
+            ].join('\n')
+          : null;
 
     const lines = [
       coach

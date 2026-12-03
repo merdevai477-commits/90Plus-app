@@ -80,8 +80,9 @@ describe('formatEntityBrief', () => {
     expect(text).toContain('ألقاب دوري أبطال أفريقيا: **12**');
     expect(text).toContain('ترتيب الدوري: **1**');
     expect(text).toContain('إمام عاشور');
-    expect(text).toContain('| الحالة | الخصم | النتيجة |');
-    expect(text).toContain('بيراميدز');
+    expect(text).toContain('| المباراة |');
+    expect(text).toContain('الأهلي 2-1 بيراميدز');
+    expect(text).toContain('20/09/2026 18:00');
     expect(text).toContain('المباراة الجاية');
     expect(text).toContain('بروفايل النادي');
   });
