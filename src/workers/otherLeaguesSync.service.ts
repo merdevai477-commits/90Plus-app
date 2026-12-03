@@ -28,6 +28,7 @@ import { threeSixFiveScoresService } from '../services/threeSixFiveScores.servic
 import { startupJobQueue } from '../services/startup-job-queue.service';
 import { isScores365ExperimentEnabled, sync365SyntheticLiveSnapshots } from '../services/scores365-experiment.service';
 import { withSyncLeaderLease } from '../services/football-sync-leader.service';
+import { noteLoopSkip, noteLoopTick } from '../utils/experiment-metrics';
 import { readLiveFixturesList } from '../services/live-fixture-cache.service';
 import {
   calendarTodayKey,
@@ -199,9 +200,12 @@ async function run365AllScoresLiveTick(): Promise<void> {
   if (!isAllScoresEnabled()) return;
   if (isRunning.allScoresLive) {
     logger.debug(`[${WORKER}][365allscores-live] previous tick still running — skipping`);
+    noteLoopSkip('allScoresLive');
     return;
   }
   isRunning.allScoresLive = true;
+  const started = Date.now();
+  let errored = false;
 
   try {
     const lease = await withSyncLeaderLease('365-allscores-live', async ({ signal }) => {
@@ -219,9 +223,11 @@ async function run365AllScoresLiveTick(): Promise<void> {
       logger.debug(`[${WORKER}][365allscores-live] distributed lease busy — skipping`);
     }
   } catch (err: unknown) {
+    errored = true;
     logger.error(`[${WORKER}][365allscores-live] tick fatal (recovered):`, (err as Error)?.message);
   } finally {
     isRunning.allScoresLive = false;
+    noteLoopTick('allScoresLive', Date.now() - started, errored);
   }
 }
 
@@ -229,8 +235,13 @@ async function run365AllScoresLiveTick(): Promise<void> {
 
 async function run365LiveClockTick(): Promise<void> {
   if (!isAllScoresEnabled()) return;
-  if (isRunning.liveClock) return;
+  if (isRunning.liveClock) {
+    noteLoopSkip('liveClock');
+    return;
+  }
   isRunning.liveClock = true;
+  const started = Date.now();
+  let errored = false;
 
   try {
     const lease = await withSyncLeaderLease('365-live-clock', async ({ signal }) => {
@@ -246,9 +257,11 @@ async function run365LiveClockTick(): Promise<void> {
       logger.debug(`[${WORKER}][365clock] distributed lease busy — skipping`);
     }
   } catch (err: unknown) {
+    errored = true;
     logger.error(`[${WORKER}][365clock] tick fatal (recovered):`, (err as Error)?.message);
   } finally {
     isRunning.liveClock = false;
+    noteLoopTick('liveClock', Date.now() - started, errored);
   }
 }
 
@@ -409,12 +422,18 @@ export function startOtherLeaguesSyncWorker(): void {
         parseInt(process.env.SCORES365_FAVORITE_LIVE_SYNC_MS || '5000', 10) || 5_000,
       );
       scores365FavoriteHotTimer = setInterval(() => {
+        const started = Date.now();
         void sync365SyntheticLiveSnapshots({
           language: 'en',
           favoritedOnly: true,
-        }).catch((err) =>
-          logger.warn(`[${WORKER}][365hot] favorite refresh failed:`, err?.message),
-        );
+        })
+          .then(() => {
+            noteLoopTick('favoriteHot', Date.now() - started, false);
+          })
+          .catch((err) => {
+            noteLoopTick('favoriteHot', Date.now() - started, true);
+            logger.warn(`[${WORKER}][365hot] favorite refresh failed:`, err?.message);
+          });
       }, hotIntervalMs);
       scores365FavoriteHotTimer.unref?.();
     }

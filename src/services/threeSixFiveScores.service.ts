@@ -31,6 +31,7 @@ import {
 import { normalizeAthletesStatsBoards } from '../utils/scores365-athletes-stats';
 import { teamNamesLooselyMatch } from '../utils/team-name-match.util';
 import { stripTranslationMarkup } from '../utils/strip-translation-markup';
+import { noteLoopTick } from '../utils/experiment-metrics';
 import {
   competitionIndexRecords,
   DEFAULT_ARABIC_COUNTRY_ID,
@@ -5222,17 +5223,26 @@ export class ThreeSixFiveScoresService {
   }
 
   private async runLivePollTick(): Promise<void> {
-    const now = Date.now();
-    for (const [gameId, sub] of this.liveSubscriptions) {
-      if (sub.expiresAt < now) {
-        this.liveSubscriptions.delete(gameId);
-        continue;
+    const started = Date.now();
+    let errored = false;
+    try {
+      const now = Date.now();
+      for (const [gameId, sub] of this.liveSubscriptions) {
+        if (sub.expiresAt < now) {
+          this.liveSubscriptions.delete(gameId);
+          continue;
+        }
+        await this.getLiveGameDetails(gameId, undefined, { force: true });
       }
-      await this.getLiveGameDetails(gameId, undefined, { force: true });
-    }
-    if (this.liveSubscriptions.size === 0 && this.livePollTimer) {
-      clearInterval(this.livePollTimer);
-      this.livePollTimer = null;
+      if (this.liveSubscriptions.size === 0 && this.livePollTimer) {
+        clearInterval(this.livePollTimer);
+        this.livePollTimer = null;
+      }
+    } catch (err) {
+      errored = true;
+      throw err;
+    } finally {
+      noteLoopTick('scores365Poll', Date.now() - started, errored);
     }
   }
 }

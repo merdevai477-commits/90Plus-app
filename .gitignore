@@ -71,6 +71,9 @@ front/assets/images/*.png
 # Unused Quiz design dumps (hub uses vector art + images/ instead)
 front/assets/Quiz/
 
+# 24h experiment snapshots (read-only pg dumps; may contain query text)
+/snapshots/
+
 # Local scratch / design dumps — never ship these
 .asset-backup/
 scripts/__tmp*

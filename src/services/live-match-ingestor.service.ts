@@ -18,6 +18,7 @@ import { logger } from '../utils/logger';
 import { MatchEventIngestor } from './match-events/match-event-ingestor.service';
 import { fanOutMatchEvent } from './match-events/match-event-fanout.service';
 import { withSyncLeaderLease } from './football-sync-leader.service';
+import { noteLoopSkip, noteLoopTick } from '../utils/experiment-metrics';
 import {
     isWorldCupFixtureIdAllowed,
     isWorldCupOnlyMode,
@@ -135,9 +136,12 @@ export class LiveMatchIngestorService {
     static async tick(): Promise<void> {
         if (this.tickInFlight) {
             logger.debug('[LiveMatchIngestor] Skipping tick — previous local tick still running');
+            noteLoopSkip('ingestor');
             return;
         }
         this.tickInFlight = true;
+        const started = Date.now();
+        let errored = false;
         try {
             const lease = await withSyncLeaderLease(
                 'match-ingestor',
@@ -147,8 +151,12 @@ export class LiveMatchIngestorService {
             if (!lease.acquired) {
                 logger.debug('[LiveMatchIngestor] Skipping tick — distributed lease busy');
             }
+        } catch (err) {
+            errored = true;
+            throw err;
         } finally {
             this.tickInFlight = false;
+            noteLoopTick('ingestor', Date.now() - started, errored);
         }
     }
 

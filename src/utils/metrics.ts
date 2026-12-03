@@ -6,6 +6,7 @@
  */
 
 import { logger } from './logger';
+import { flushExperimentMetrics } from './experiment-metrics';
 
 export interface EndpointMetrics {
   endpoint: string;
@@ -221,27 +222,13 @@ class MetricsCollector {
 // Singleton instance
 export const metricsCollector = new MetricsCollector();
 
-let lastCpuSample = process.cpuUsage();
-let lastCpuAt = Date.now();
-
-/** RSS is what Railway bills. Logged on the existing 5-minute summary, no extra timer. */
-export function sampleProcessUsage(): { rssMb: number; heapMb: number; externalMb: number; cpuPct: number } {
-  const mem = process.memoryUsage();
-  const cpu = process.cpuUsage(lastCpuSample);
-  const elapsedMs = Math.max(1, Date.now() - lastCpuAt);
-  lastCpuSample = process.cpuUsage();
-  lastCpuAt = Date.now();
-  return {
-    rssMb: Math.round(mem.rss / (1024 * 1024)),
-    heapMb: Math.round(mem.heapUsed / (1024 * 1024)),
-    externalMb: Math.round(mem.external / (1024 * 1024)),
-    cpuPct: Math.round(((cpu.user + cpu.system) / 1000 / elapsedMs) * 1000) / 10,
-  };
-}
-
-// Log summary every 5 minutes
+// Log summary every 5 minutes. Experiment lines are gated inside the flush.
 setInterval(() => {
-  metricsCollector.logSummary();
-  logger.info('[Usage]', sampleProcessUsage());
+  try {
+    metricsCollector.logSummary();
+  } catch {
+    // The existing summary must not take the process down.
+  }
+  flushExperimentMetrics();
 }, 5 * 60 * 1000);
 

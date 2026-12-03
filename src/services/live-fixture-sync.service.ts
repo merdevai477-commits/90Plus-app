@@ -21,6 +21,7 @@ import {
     type DiagTrace,
 } from './diagnostics/diagnostics-backend-trace.service';
 import { withSyncLeaderLease } from './football-sync-leader.service';
+import { noteLoopSkip, noteLoopTick } from '../utils/experiment-metrics';
 import { isFootballQuotaExhausted } from './football.service';
 import { isPurposeAllowed } from './api-football-quota.service';
 import {
@@ -642,9 +643,12 @@ class LiveFixtureSyncService {
         if (!footballService.isConfigured()) return;
         if (this.syncInFlight) {
             logger.debug('[LiveFixtureSync] Skipping tick — previous local tick still running');
+            noteLoopSkip('fixtureSync');
             return;
         }
         this.syncInFlight = true;
+        const started = Date.now();
+        let errored = false;
         try {
             await refreshBackendTrace().catch(() => undefined);
             const lease = await withSyncLeaderLease(
@@ -655,10 +659,14 @@ class LiveFixtureSyncService {
             if (!lease.acquired) {
                 logger.debug('[LiveFixtureSync] Skipping tick — distributed lease busy');
             }
+        } catch (err) {
+            errored = true;
+            throw err;
         } finally {
             this.syncInFlight = false;
             this.pruneStaleLiveState(Date.now());
             await flushBackendTrace().catch(() => undefined);
+            noteLoopTick('fixtureSync', Date.now() - started, errored);
         }
     }
 
