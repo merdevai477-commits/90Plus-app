@@ -221,8 +221,27 @@ class MetricsCollector {
 // Singleton instance
 export const metricsCollector = new MetricsCollector();
 
+let lastCpuSample = process.cpuUsage();
+let lastCpuAt = Date.now();
+
+/** RSS is what Railway bills. Logged on the existing 5-minute summary, no extra timer. */
+export function sampleProcessUsage(): { rssMb: number; heapMb: number; externalMb: number; cpuPct: number } {
+  const mem = process.memoryUsage();
+  const cpu = process.cpuUsage(lastCpuSample);
+  const elapsedMs = Math.max(1, Date.now() - lastCpuAt);
+  lastCpuSample = process.cpuUsage();
+  lastCpuAt = Date.now();
+  return {
+    rssMb: Math.round(mem.rss / (1024 * 1024)),
+    heapMb: Math.round(mem.heapUsed / (1024 * 1024)),
+    externalMb: Math.round(mem.external / (1024 * 1024)),
+    cpuPct: Math.round(((cpu.user + cpu.system) / 1000 / elapsedMs) * 1000) / 10,
+  };
+}
+
 // Log summary every 5 minutes
 setInterval(() => {
   metricsCollector.logSummary();
+  logger.info('[Usage]', sampleProcessUsage());
 }, 5 * 60 * 1000);
 
