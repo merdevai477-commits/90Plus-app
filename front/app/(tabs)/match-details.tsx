@@ -2316,6 +2316,13 @@ const MatchDetailsScreen = () => {
                   });
                   openHighlightPlayback(urls, setHighlightVideoUrls);
                 }}
+                onSubstitutionPlayer={(player, team) => {
+                  if (!player.id || !team?.id) return;
+                  openPlayerProfile(
+                    { id: player.id, athleteId: player.id, name: player.name },
+                    team,
+                  );
+                }}
               />
               <MatchEventsLegend
                 language={language}

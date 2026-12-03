@@ -9,6 +9,7 @@ import React, { useMemo } from 'react';
 import {
   View,
   StyleSheet,
+  Pressable,
   TouchableOpacity,
   useWindowDimensions,
   type StyleProp,
@@ -153,6 +154,7 @@ function SquadPlayerCard({
   language,
   rtl,
   onPress,
+  onSwappedPress,
   style,
 }: {
   name: string;
@@ -167,6 +169,8 @@ function SquadPlayerCard({
   language: Language;
   rtl: boolean;
   onPress?: () => void;
+  /** Opens the player who left, instead of the card's incoming player. */
+  onSwappedPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }) {
   const { isDark } = useMatchDetailsTheme();
@@ -199,7 +203,14 @@ function SquadPlayerCard({
           {shortPlayerName(displayName, 14)}
         </Text>
         {swappedWith ? (
-          <View style={[styles.swapRow, { flexDirection: rtl ? 'row-reverse' : 'row' }]}>
+          <Pressable
+            style={[styles.swapRow, { flexDirection: rtl ? 'row-reverse' : 'row' }]}
+            onPress={onSwappedPress}
+            disabled={!onSwappedPress}
+            hitSlop={8}
+            accessibilityRole={onSwappedPress ? 'button' : undefined}
+            accessibilityLabel={partnerName}
+          >
             <Image source={LINEUP_ICON.subsSwap} style={styles.swapIcon} contentFit="contain" />
             <Text
               style={[styles.swapName, isDark && { color: 'rgba(255,255,255,0.7)' }]}
@@ -208,7 +219,7 @@ function SquadPlayerCard({
             >
               {shortPlayerName(partnerName, 16)}
             </Text>
-          </View>
+          </Pressable>
         ) : nationality ? (
           <MetaFlag country={nationality} language={language} />
         ) : secondary ? (
@@ -473,6 +484,11 @@ export function LineupBelowSections({
                       rtl={rtl}
                       onPress={
                         onPlayerPress && sub.id ? () => onPlayerPress(sub) : undefined
+                      }
+                      onSwappedPress={
+                        onPlayerPress && swap.out.id
+                          ? () => onPlayerPress(swap.out)
+                          : undefined
                       }
                       style={{ width: cardW, maxWidth: cardW }}
                     />

@@ -67,6 +67,11 @@ type Props = {
     urls: string[],
     meta?: { title?: string | null; thumbnailUrl?: string | null },
   ) => void;
+  /** Substitution names open the same match profile as a lineup player. */
+  onSubstitutionPlayer?: (
+    player: { id: number; name: string },
+    team: FixtureEvent['team'],
+  ) => void;
 };
 
 function formatMinute(event: FixtureEvent): string {
@@ -127,11 +132,13 @@ function PlayerLine({
   name,
   towardCenter,
   color,
+  onPress,
 }: {
   icon: ReactNode;
   name: string;
   towardCenter: 'left' | 'right';
   color: string;
+  onPress?: () => void;
 }) {
   // Icon sits next to the center line; name sits outward.
   const ordered =
@@ -151,7 +158,18 @@ function PlayerLine({
       </>
     );
 
-  return <View style={styles.playerLine}>{ordered}</View>;
+  if (!onPress) return <View style={styles.playerLine}>{ordered}</View>;
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      style={({ pressed }) => [styles.playerLine, pressed && { opacity: 0.55 }]}
+    >
+      {ordered}
+    </Pressable>
+  );
 }
 
 function EventBody({
@@ -168,6 +186,7 @@ function EventBody({
   events,
   index,
   goalClips,
+  onSubstitutionPlayer,
 }: {
   event: FixtureEvent;
   language: Language;
@@ -185,6 +204,10 @@ function EventBody({
   events: FixtureEvent[];
   index: number;
   goalClips: GoalClipMedia[];
+  onSubstitutionPlayer?: (
+    player: { id: number; name: string },
+    team: FixtureEvent['team'],
+  ) => void;
 }) {
   const isSynthetic = event._synthetic === true;
   const teamName = displayMatchTeamName(event.team.name, language, event.team.id, event.team.logo);
@@ -193,6 +216,14 @@ function EventBody({
   const alignItems = towardCenter === 'right' ? 'flex-start' : 'flex-end';
 
   if (event.type === 'subst' && (playerName || outName)) {
+    const cameOn =
+      event.player?.id && event.player.name
+        ? { id: event.player.id, name: event.player.name }
+        : null;
+    const wentOff =
+      event.assist?.id && event.assist.name
+        ? { id: event.assist.id, name: event.assist.name }
+        : null;
     // Stacked in (green ↑) / out (red ↓) — matches Figma subst rows.
     return (
       <View style={[styles.eventCol, { alignItems }]}>
@@ -202,6 +233,11 @@ function EventBody({
             color={textColor}
             name={`${LRM}${isolate(playerName)}`}
             icon={<ExpoImage source={SUB_IN_ICON} style={styles.icon16} contentFit="contain" />}
+            onPress={
+              onSubstitutionPlayer && cameOn
+                ? () => onSubstitutionPlayer(cameOn, event.team)
+                : undefined
+            }
           />
         )}
         {!!outName && (
@@ -210,6 +246,11 @@ function EventBody({
             color={textColor}
             name={`${LRM}${isolate(outName)}`}
             icon={<ExpoImage source={SUB_OUT_ICON} style={styles.icon16} contentFit="contain" />}
+            onPress={
+              onSubstitutionPlayer && wentOff
+                ? () => onSubstitutionPlayer(wentOff, event.team)
+                : undefined
+            }
           />
         )}
       </View>
@@ -359,6 +400,7 @@ export function MatchEventsTimeline({
   goalClips = [],
   goalClipPlayLabel = 'Play {player} goal',
   onPlayClip,
+  onSubstitutionPlayer,
 }: Props) {
   const { colors, isDark } = useMatchDetailsTheme();
   const clipsByEvent = assignGoalClips(events, goalClips);
@@ -424,6 +466,7 @@ export function MatchEventsTimeline({
                       events={events}
                       index={index}
                       goalClips={goalClips}
+                      onSubstitutionPlayer={onSubstitutionPlayer}
                     />
                   ) : null}
                 </View>
@@ -455,6 +498,7 @@ export function MatchEventsTimeline({
                       events={events}
                       index={index}
                       goalClips={goalClips}
+                      onSubstitutionPlayer={onSubstitutionPlayer}
                     />
                   ) : null}
                 </View>
