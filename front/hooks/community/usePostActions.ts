@@ -5,11 +5,20 @@ import * as Clipboard from 'expo-clipboard';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 
-import { buildCommunityPostShareUrl } from '../../constants/shareLinks';
-import { communityApi, pollChoices, pollVotedIndex, type CommunityPost, type ReportReason } from '../../services/community.api';
+import { buildCommunityPostShareUrl, buildReelSharePayload } from '../../constants/shareLinks';
+import { useOptionalVideos } from '../../contexts/VideosContext';
+import { cacheService, CACHE_KEYS } from '../../services/cacheService';
+import {
+  communityApi,
+  isReelCommunityPost,
+  pollChoices,
+  pollVotedIndex,
+  type CommunityPost,
+  type ReportReason,
+} from '../../services/community.api';
 import { toastManager } from '../../services/toastManager';
 import { useTranslation } from '../../src/i18n';
-import { FollowService } from '../../src/services/authService';
+import { FollowService, ReelsService } from '../../src/services/authService';
 import { getClerkBearerToken } from '../../utils/clerkAuthToken';
 import { navigateUserProfile } from '../../utils/navigateUserProfile';
 import { communityErrorMessage, fillTemplate } from '../../components/community/format';
@@ -17,7 +26,7 @@ import { findPost, removePostEverywhere, updateAuthorFollowingEverywhere, update
 import { useCommunityToken } from './useCommunityFeed';
 
 export type ReportPrompt = {
-  kind: 'post' | 'comment';
+  kind: 'post' | 'comment' | 'reel';
   id: string;
   onHidden?: () => void;
 };
@@ -42,7 +51,10 @@ export function usePostActions() {
   const qc = useQueryClient();
   const getToken = useCommunityToken();
   const router = useRouter();
-  const { t } = useTranslation();
+  const videosCtx = useOptionalVideos();
+  const videosCtxRef = useRef(videosCtx);
+  videosCtxRef.current = videosCtx;
+  const { t, language } = useTranslation();
   const s = t.community;
   const [reportPrompt, setReportPrompt] = useState<ReportPrompt | null>(null);
   const reportPromptRef = useRef<ReportPrompt | null>(null);
@@ -57,7 +69,36 @@ export function usePostActions() {
         return;
       }
       likeInFlight.add(postId);
+      const isReelItem = postId.startsWith('reel:');
       try {
+        if (isReelItem) {
+          const reelId = postId.slice(5);
+          const token = await getClerkBearerToken(getToken);
+          if (!token) throw new Error('AUTH');
+          const res = want
+            ? await ReelsService.likeReel(token, reelId)
+            : await ReelsService.unlikeReel(token, reelId);
+          if (!res.success) throw new Error('REEL_LIKE_FAILED');
+          likeInFlight.delete(postId);
+          likeServer.set(postId, want);
+          const vCtx = videosCtxRef.current;
+          if (vCtx && vCtx.likedReelIds.includes(reelId) !== want) {
+            vCtx.toggleReelLike(reelId);
+          }
+          void cacheService.invalidate(CACHE_KEYS.REELS_FEED).catch(() => {});
+          if (likeIntent.get(postId) === want) {
+            clearLikeSync(postId);
+            updatePostEverywhere(qc, postId, (p) => ({
+              ...p,
+              likedByMe: want,
+              ...(typeof res.likesCount === 'number' ? { likesCount: res.likesCount } : {}),
+            }));
+          } else {
+            void flushLike(postId);
+          }
+          return;
+        }
+
         const res = await communityApi.likePost(getToken, postId, want);
         likeInFlight.delete(postId);
         likeServer.set(postId, res.liked);
@@ -112,6 +153,33 @@ export function usePostActions() {
     async (post: CommunityPost) => {
       const name = post.author.displayName || post.author.username;
       const body = post.content || '';
+      if (isReelCommunityPost(post)) {
+        const payload = buildReelSharePayload({
+          reelId: post.reel.id,
+          creatorName: name,
+          description: body,
+          lang: language === 'en' ? 'en' : 'ar',
+        });
+        try {
+          const result = await Share.share({
+            message: payload.message,
+            title: payload.title,
+            url: payload.url,
+          });
+          if (result.action !== Share.sharedAction) return;
+          updatePostEverywhere(qc, post.id, (p) => ({ ...p, sharesCount: p.sharesCount + 1 }));
+          const token = await getClerkBearerToken(getToken);
+          if (!token) return;
+          const res = await ReelsService.recordShare(token, post.reel.id, result.activityType ?? 'system');
+          if (typeof res.sharesCount === 'number') {
+            updatePostEverywhere(qc, post.id, (p) => ({ ...p, sharesCount: res.sharesCount! }));
+          }
+        } catch {
+          /* share sheet dismissed */
+        }
+        return;
+      }
+
       const postUrl = buildCommunityPostShareUrl(post.id);
       try {
         const result = await Share.share({
@@ -126,12 +194,24 @@ export function usePostActions() {
         /* share sheet dismissed or bookkeeping failed — nothing to undo for the user */
       }
     },
-    [getToken, qc, s.shareMessage],
+    [getToken, language, qc, s.shareMessage],
   );
 
   const report = useCallback(
-    async (kind: 'post' | 'comment', id: string, reason: ReportReason, onHidden?: () => void) => {
+    async (kind: 'post' | 'comment' | 'reel', id: string, reason: ReportReason, onHidden?: () => void) => {
       try {
+        if (kind === 'reel') {
+          const reelId = id.startsWith('reel:') ? id.slice(5) : id;
+          const postCacheId = id.startsWith('reel:') ? id : `reel:${id}`;
+          const token = await getClerkBearerToken(getToken);
+          if (!token) throw new Error('AUTH');
+          const res = await ReelsService.reportReel(token, reelId, reason);
+          if (!res.success) throw new Error(res.message || 'FAILED');
+          removePostEverywhere(qc, postCacheId);
+          void cacheService.invalidate(CACHE_KEYS.REELS_FEED).catch(() => {});
+          toastManager.showSuccess(s.report, s.reportThanks);
+          return;
+        }
         const res = await communityApi.report(getToken, kind, id, reason);
         if (kind === 'post') removePostEverywhere(qc, id);
         else onHidden?.();
@@ -143,7 +223,7 @@ export function usePostActions() {
     [getToken, qc, s],
   );
 
-  const askReport = useCallback((kind: 'post' | 'comment', id: string, onHidden?: () => void) => {
+  const askReport = useCallback((kind: 'post' | 'comment' | 'reel', id: string, onHidden?: () => void) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const prompt = { kind, id, onHidden };
     reportPromptRef.current = prompt;
@@ -169,6 +249,21 @@ export function usePostActions() {
     async (post: CommunityPost, onDeleted?: () => void) => {
       removePostEverywhere(qc, post.id);
       onDeleted?.();
+      if (isReelCommunityPost(post)) {
+        try {
+          const token = await getClerkBearerToken(getToken);
+          if (!token) throw new Error('AUTH');
+          const res = await ReelsService.deleteReel(token, post.reel.id);
+          if (!res.success) throw new Error(res.message || 'FAILED');
+          videosCtxRef.current?.removeVideo(post.reel.id);
+          void cacheService.invalidate(CACHE_KEYS.REELS_FEED).catch(() => {});
+        } catch (err) {
+          toastManager.showError(s.delete, err instanceof Error && err.message !== 'FAILED' ? err.message : communityErrorMessage(err, s));
+          void qc.invalidateQueries({ queryKey: ['community', 'feed'] });
+        }
+        return;
+      }
+
       try {
         await communityApi.deletePost(getToken, post.id);
       } catch (err) {
@@ -211,6 +306,14 @@ export function usePostActions() {
   const openPost = useCallback(
     (postId: string, opts?: { comments?: boolean }) => {
       router.push({ pathname: '/community/post/[id]', params: { id: postId, ...(opts?.comments ? { comments: '1' } : {}) } });
+    },
+    [router],
+  );
+
+  const openReel = useCallback(
+    (post: CommunityPost) => {
+      if (!isReelCommunityPost(post)) return;
+      router.push({ pathname: '/community/reels', params: { reelId: post.reel.id } });
     },
     [router],
   );
@@ -284,6 +387,7 @@ export function usePostActions() {
     openProfile,
     openHashtag,
     openPost,
+    openReel,
     toggleFollow,
     votePoll,
   };

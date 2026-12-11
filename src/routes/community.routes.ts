@@ -53,6 +53,8 @@ const param = (req: Request, key: string) => String(req.params[key] ?? '');
 
 // ─── Feed ─────────────────────────────────────────────────────────────────
 
+const parseIncludeReels = (raw: unknown): boolean => raw === '1' || raw === 'true';
+
 router.get(
     '/feed',
     requireAuth,
@@ -60,12 +62,23 @@ router.get(
     handle((req, _res, actor) => {
         const sort = parseFeedSort(req.query.sort);
         return sort === 'latest'
-            ? community.getFeed(actor.id, req.query.cursor)
+            ? community.getFeed(actor.id, req.query.cursor, undefined, {
+                  includeReels: parseIncludeReels(req.query.includeReels),
+              })
             : community.getRankedFeed(actor.id, sort, req.query.cursor);
     }),
 );
 
-router.get('/feed/peek', requireAuth, lenientLimiter, handle((_req, _res, actor) => community.peekFeedHead(actor.id)));
+router.get(
+    '/feed/peek',
+    requireAuth,
+    lenientLimiter,
+    handle((req, _res, actor) =>
+        community.peekFeedHead(actor.id, {
+            includeReels: parseIncludeReels(req.query.includeReels),
+        }),
+    ),
+);
 
 router.get('/trending', requireAuth, lenientLimiter, handle(() => community.getTrendingHashtags()));
 

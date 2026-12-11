@@ -13,6 +13,7 @@ import { r2MediaStorage } from '../services/r2-media-storage.service';
 import { awardXp } from '../services/xp.service';
 import { ErrorCode, sendError } from '../constants/errors';
 import { getUserLanguage, renderPushTemplate } from '../services/push-templates.service';
+import { invalidateFeedCache as invalidateCommunityFeedCache } from '../services/community.service';
 
 const router = Router();
 
@@ -68,7 +69,10 @@ async function setFeedCache(key: string, data: any): Promise<void> {
 export async function clearReelsFeedCache(): Promise<void> {
     feedCacheFallback.clear();
     try {
-        await redisCacheService.delPattern(`${FEED_CACHE_REDIS_PREFIX}*`);
+        await Promise.allSettled([
+            redisCacheService.delPattern(`${FEED_CACHE_REDIS_PREFIX}*`),
+            invalidateCommunityFeedCache(),
+        ]);
     } catch {
         // Non-critical — cache will expire naturally
     }
@@ -548,6 +552,7 @@ router.patch('/:id', requireAuth, writeLimiter, moderateReelCaption, async (req:
             clearResponseCache('/reels/feed'),
             redisCacheService.delPattern('reels:feed:*'),
             redisCacheService.del(`reel:${reelId}`),
+            invalidateCommunityFeedCache(),
         ]);
 
         res.json({ status: 'SUCCESS', message: 'Reel updated successfully' });
@@ -2981,6 +2986,8 @@ router.delete('/:id', requireAuth, async (req: Request, res: Response): Promise<
                 },
             }),
         ]);
+
+        await clearReelsFeedCache();
 
         res.json({
             status: 'SUCCESS',

@@ -366,6 +366,14 @@ function RootLayoutNav() {
       />
       <Stack.Screen name="community/post/[id]" options={{ headerShown: false, contentStyle: { backgroundColor: '#090710' } }} />
       <Stack.Screen name="community/tag/[tag]" options={{ headerShown: false, contentStyle: { backgroundColor: '#090710' } }} />
+      <Stack.Screen
+        name="community/reels"
+        options={{
+          headerShown: false,
+          animation: 'slide_from_right',
+          contentStyle: { backgroundColor: '#05010D' },
+        }}
+      />
       <Stack.Screen name="notification-preferences" options={{ headerShown: false }} />
       <Stack.Screen name="modal" options={{ presentation: "modal" }} />
       <Stack.Screen name="push-diagnostics" options={{ title: 'Push Diagnostics' }} />

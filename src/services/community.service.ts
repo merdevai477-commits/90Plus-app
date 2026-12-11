@@ -339,7 +339,7 @@ export interface CommunityAuthorDto {
     };
 }
 
-export type CommunityPostKindDto = 'TEXT' | 'TEAM_POLL';
+export type CommunityPostKindDto = 'TEXT' | 'TEAM_POLL' | 'REEL';
 export type CommunityPollChoiceDto = 'A' | 'B';
 
 export interface CommunityPollOptionDto {
@@ -442,6 +442,13 @@ export interface CommunityPostImageDto {
     placeholder: string | null;
 }
 
+export interface CommunityPostReelDto {
+    id: string;
+    videoUrl: string;
+    thumbnail: string | null;
+    views: number;
+}
+
 export interface CommunityPostDto {
     id: string;
     content: string;
@@ -452,6 +459,7 @@ export interface CommunityPostDto {
     /** All photos on the post (1–3). */
     images: CommunityPostImageDto[];
     poll: CommunityTeamPollDto | null;
+    reel?: CommunityPostReelDto | null;
     author: CommunityAuthorDto;
     likesCount: number;
     commentsCount: number;
@@ -603,6 +611,7 @@ async function likedCommentIds(viewerId: string, commentIds: string[]): Promise<
 
 export const FEED_PAGE_SIZE = 15;
 const FIRST_PAGE_CACHE_KEY = 'community:feed:first:v3';
+const FIRST_PAGE_REELS_CACHE_KEY = 'community:feed:first:reels:v1';
 const FIRST_PAGE_TTL_MS = 45_000;
 export const POLL_OPTION_MAX_LENGTH = 40;
 
@@ -611,14 +620,243 @@ export interface FeedPage<T> {
     nextCursor: string | null;
 }
 
+const communityReelSelect = {
+    id: true,
+    userId: true,
+    videoUrl: true,
+    thumbnail: true,
+    caption: true,
+    views: true,
+    sharesCount: true,
+    publishedAt: true,
+    createdAt: true,
+    user: { select: authorSelect },
+    _count: {
+        select: {
+            likes: true,
+            comments: { where: { isDeleted: false } },
+        },
+    },
+} satisfies Prisma.ReelSelect;
+
+type CommunityReelRow = Prisma.ReelGetPayload<{ select: typeof communityReelSelect }>;
+
+export function isPlayableReelUrl(url: string | null | undefined): boolean {
+    if (!url || typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) return false;
+    const lower = trimmed.toLowerCase();
+    if (lower.includes('/thumbnails/') || lower.includes('/thumbnail/')) return false;
+    if (/\.(jpe?g|png|gif|webp|bmp|svg|avif)(\?|$)/i.test(lower)) return false;
+    return true;
+}
+
+function toReelPostDto(
+    row: CommunityReelRow,
+    viewerId: string,
+    likedReels: Set<string>,
+    following: Set<string>,
+): CommunityPostDto {
+    const effectiveAt = row.publishedAt ?? row.createdAt;
+    return {
+        id: `reel:${row.id}`,
+        content: row.caption ?? '',
+        kind: 'REEL',
+        createdAt: effectiveAt.toISOString(),
+        image: null,
+        images: [],
+        poll: null,
+        reel: {
+            id: row.id,
+            videoUrl: row.videoUrl,
+            thumbnail: row.thumbnail ?? null,
+            views: row.views ?? 0,
+        },
+        author: { ...row.user, isFollowing: following.has(row.userId) },
+        likesCount: row._count.likes,
+        commentsCount: row._count.comments,
+        sharesCount: row.sharesCount ?? 0,
+        likedByMe: likedReels.has(row.id),
+        isMine: row.userId === viewerId,
+    };
+}
+
+async function likedReelIdsForViewer(viewerId: string, reelIds: string[]): Promise<Set<string>> {
+    if (!reelIds.length) return new Set();
+    const rows = await prisma.like.findMany({
+        where: { userId: viewerId, reelId: { in: reelIds } },
+        select: { reelId: true },
+    });
+    return new Set(rows.map((r) => r.reelId));
+}
+
 function cursorWhere(cursorRaw: unknown): Prisma.CommunityPostWhereInput {
     const cursor = decodeCursor(cursorRaw);
     if (!cursor) return {};
+    // Any UUID starts with [0-9a-f] < 'r', so at equal timestamps all posts sort after `reel:*`.
+    if (cursor.id.startsWith('reel:')) {
+        return { createdAt: { lte: cursor.createdAt } };
+    }
     return {
         OR: [
             { createdAt: { lt: cursor.createdAt } },
             { createdAt: cursor.createdAt, id: { lt: cursor.id } },
         ],
+    };
+}
+
+type MergedFeedEntry =
+    | { source: 'post'; sortAt: Date; sortId: string; row: PostRow }
+    | { source: 'reel'; sortAt: Date; sortId: string; row: CommunityReelRow };
+
+function compareMergedEntriesDesc(
+    a: { sortAt: Date; sortId: string },
+    b: { sortAt: Date; sortId: string },
+): number {
+    const diff = b.sortAt.getTime() - a.sortAt.getTime();
+    if (diff !== 0) return diff;
+    return a.sortId < b.sortId ? 1 : a.sortId > b.sortId ? -1 : 0;
+}
+
+async function queryPlayableReelsBeforeCursor(cursorRaw: unknown, take: number): Promise<CommunityReelRow[]> {
+    const cursor = decodeCursor(cursorRaw);
+    const rawReelCursorId = cursor?.id.startsWith('reel:') ? cursor.id.slice(5) : null;
+    const baseWhere: Prisma.ReelWhereInput = {
+        isDeleted: false,
+        status: 'READY',
+        videoUrl: { not: '' },
+        user: { isDeleted: false },
+    };
+
+    const publishedWhere: Prisma.ReelWhereInput = !cursor
+        ? { ...baseWhere, publishedAt: { not: null } }
+        : rawReelCursorId !== null
+          ? {
+                ...baseWhere,
+                OR: [
+                    { publishedAt: { not: null, lt: cursor.createdAt } },
+                    { publishedAt: cursor.createdAt, id: { lt: rawReelCursorId } },
+                ],
+            }
+          : { ...baseWhere, publishedAt: { not: null, lt: cursor.createdAt } };
+
+    const legacyWhere: Prisma.ReelWhereInput = !cursor
+        ? { ...baseWhere, publishedAt: null }
+        : rawReelCursorId !== null
+          ? {
+                ...baseWhere,
+                publishedAt: null,
+                OR: [
+                    { createdAt: { lt: cursor.createdAt } },
+                    { createdAt: cursor.createdAt, id: { lt: rawReelCursorId } },
+                ],
+            }
+          : { ...baseWhere, publishedAt: null, createdAt: { lt: cursor.createdAt } };
+
+    // Over-fetch slightly so filtering out legacy non-playable URLs doesn't starve the page.
+    const fetchTake = take + 6;
+    const [publishedRows, legacyRows] = await Promise.all([
+        prisma.reel.findMany({
+            where: publishedWhere,
+            orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+            take: fetchTake,
+            select: communityReelSelect,
+        }),
+        prisma.reel.findMany({
+            where: legacyWhere,
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: fetchTake,
+            select: communityReelSelect,
+        }),
+    ]);
+
+    const seen = new Set<string>();
+    const playable: CommunityReelRow[] = [];
+    for (const row of [...publishedRows, ...legacyRows]) {
+        if (seen.has(row.id) || !isPlayableReelUrl(row.videoUrl)) continue;
+        seen.add(row.id);
+        playable.push(row);
+    }
+    playable.sort((a, b) =>
+        compareMergedEntriesDesc(
+            { sortAt: a.publishedAt ?? a.createdAt, sortId: `reel:${a.id}` },
+            { sortAt: b.publishedAt ?? b.createdAt, sortId: `reel:${b.id}` },
+        ),
+    );
+    return playable.slice(0, take);
+}
+
+async function queryMergedFeedEntries(
+    cursorRaw: unknown,
+    limit: number,
+): Promise<{ entries: MergedFeedEntry[]; nextCursor: string | null }> {
+    const [postRows, reelRows] = await Promise.all([
+        prisma.communityPost.findMany({
+            where: { status: 'ACTIVE', user: { isDeleted: false }, ...cursorWhere(cursorRaw) },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: limit + 1,
+            select: postSelect,
+        }),
+        queryPlayableReelsBeforeCursor(cursorRaw, limit + 1),
+    ]);
+
+    const combined: MergedFeedEntry[] = [
+        ...postRows.map((row): MergedFeedEntry => ({
+            source: 'post',
+            sortAt: row.createdAt,
+            sortId: row.id,
+            row,
+        })),
+        ...reelRows.map((row): MergedFeedEntry => ({
+            source: 'reel',
+            sortAt: row.publishedAt ?? row.createdAt,
+            sortId: `reel:${row.id}`,
+            row,
+        })),
+    ];
+    combined.sort(compareMergedEntriesDesc);
+
+    const hasMore = combined.length > limit;
+    const page = hasMore ? combined.slice(0, limit) : combined;
+    const last = page[page.length - 1];
+    return {
+        entries: page,
+        nextCursor: hasMore && last ? encodeCursor({ createdAt: last.sortAt, id: last.sortId }) : null,
+    };
+}
+
+async function finishMergedFeedPage(
+    entries: MergedFeedEntry[],
+    viewerId: string,
+    nextCursor: string | null,
+): Promise<FeedPage<CommunityPostDto>> {
+    const blocked = await blockedPairIds(viewerId);
+    const visible = blocked.size ? entries.filter((e) => !blocked.has(e.row.userId)) : entries;
+
+    const postIds: string[] = [];
+    const reelIds: string[] = [];
+    const authorIds: string[] = [];
+    for (const entry of visible) {
+        authorIds.push(entry.row.userId);
+        if (entry.source === 'post') postIds.push(entry.row.id);
+        else reelIds.push(entry.row.id);
+    }
+
+    const [likedPosts, likedReels, following, pollVotes] = await Promise.all([
+        likedPostIds(viewerId, postIds),
+        likedReelIdsForViewer(viewerId, reelIds),
+        followingAuthorIds(viewerId, authorIds),
+        myPollVotes(viewerId, postIds),
+    ]);
+
+    const dtos = visible.map((entry) =>
+        entry.source === 'post'
+            ? toPostDto(entry.row, viewerId, likedPosts, following, pollVotes)
+            : toReelPostDto(entry.row, viewerId, likedReels, following),
+    );
+    return {
+        items: await stampPostAuthors(dtos),
+        nextCursor,
     };
 }
 
@@ -658,8 +896,78 @@ interface CachedFirstPage {
     nextCursor: string | null;
 }
 
-export async function getFeed(viewerId: string, cursor: unknown, limit = FEED_PAGE_SIZE): Promise<FeedPage<CommunityPostDto>> {
+type SerializedMergedEntry =
+    | { source: 'post'; row: Omit<PostRow, 'createdAt'> & { createdAt: string } }
+    | {
+          source: 'reel';
+          row: Omit<CommunityReelRow, 'createdAt' | 'publishedAt'> & {
+              createdAt: string;
+              publishedAt: string | null;
+          };
+      };
+
+interface CachedMergedFirstPage {
+    entries: SerializedMergedEntry[];
+    nextCursor: string | null;
+}
+
+export async function getFeed(
+    viewerId: string,
+    cursor: unknown,
+    limit = FEED_PAGE_SIZE,
+    opts?: { includeReels?: boolean },
+): Promise<FeedPage<CommunityPostDto>> {
+    const includeReels = Boolean(opts?.includeReels);
     const isFirstPage = !decodeCursor(cursor) && limit === FEED_PAGE_SIZE;
+
+    if (includeReels) {
+        if (isFirstPage) {
+            const cached = await redisCacheService
+                .get<CachedMergedFirstPage>(FIRST_PAGE_REELS_CACHE_KEY)
+                .catch(() => null);
+            if (cached) {
+                const entries: MergedFeedEntry[] = cached.entries.map((e) => {
+                    if (e.source === 'post') {
+                        const row: PostRow = { ...e.row, createdAt: new Date(e.row.createdAt) };
+                        return { source: 'post', sortAt: row.createdAt, sortId: row.id, row };
+                    }
+                    const row: CommunityReelRow = {
+                        ...e.row,
+                        createdAt: new Date(e.row.createdAt),
+                        publishedAt: e.row.publishedAt ? new Date(e.row.publishedAt) : null,
+                    };
+                    return {
+                        source: 'reel',
+                        sortAt: row.publishedAt ?? row.createdAt,
+                        sortId: `reel:${row.id}`,
+                        row,
+                    };
+                });
+                return finishMergedFeedPage(entries, viewerId, cached.nextCursor);
+            }
+        }
+        const { entries, nextCursor } = await queryMergedFeedEntries(cursor, limit);
+        if (isFirstPage) {
+            const toCache: CachedMergedFirstPage = {
+                entries: entries.map((e) =>
+                    e.source === 'post'
+                        ? { source: 'post', row: { ...e.row, createdAt: e.row.createdAt.toISOString() } }
+                        : {
+                              source: 'reel',
+                              row: {
+                                  ...e.row,
+                                  createdAt: e.row.createdAt.toISOString(),
+                                  publishedAt: e.row.publishedAt ? e.row.publishedAt.toISOString() : null,
+                              },
+                          },
+                ),
+                nextCursor,
+            };
+            void redisCacheService.set(FIRST_PAGE_REELS_CACHE_KEY, toCache, FIRST_PAGE_TTL_MS).catch(() => undefined);
+        }
+        return finishMergedFeedPage(entries, viewerId, nextCursor);
+    }
+
     if (isFirstPage) {
         const cached = await redisCacheService.get<CachedFirstPage>(FIRST_PAGE_CACHE_KEY).catch(() => null);
         if (cached) {
@@ -726,22 +1034,72 @@ export async function getRankedFeed(
 /** Tiny head check for the "new posts" pill — no viewer hydration, no full DTO. */
 export async function peekFeedHead(
     viewerId: string,
+    opts?: { includeReels?: boolean },
 ): Promise<{ id: string; createdAt: string; isMine: boolean } | null> {
     const blocked = await blockedPairIds(viewerId);
-    const rows = await prisma.communityPost.findMany({
+    const take = blocked.size ? 8 : 1;
+
+    const postPromise = prisma.communityPost.findMany({
         where: { status: 'ACTIVE', user: { isDeleted: false } },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: blocked.size ? 8 : 1,
+        take,
         select: { id: true, createdAt: true, userId: true },
     });
-    const top = rows.find((r) => !blocked.has(r.userId)) ?? null;
-    return top
-        ? { id: top.id, createdAt: top.createdAt.toISOString(), isMine: top.userId === viewerId }
-        : null;
+
+    if (!opts?.includeReels) {
+        const rows = await postPromise;
+        const top = rows.find((r) => !blocked.has(r.userId)) ?? null;
+        return top
+            ? { id: top.id, createdAt: top.createdAt.toISOString(), isMine: top.userId === viewerId }
+            : null;
+    }
+
+    const reelBaseWhere: Prisma.ReelWhereInput = {
+        isDeleted: false,
+        status: 'READY',
+        videoUrl: { not: '' },
+        user: { isDeleted: false },
+    };
+    const reelTake = (blocked.size ? 8 : 2) + 4;
+    const [posts, pubReels, legacyReels] = await Promise.all([
+        postPromise,
+        prisma.reel.findMany({
+            where: { ...reelBaseWhere, publishedAt: { not: null } },
+            orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
+            take: reelTake,
+            select: { id: true, userId: true, videoUrl: true, publishedAt: true, createdAt: true },
+        }),
+        prisma.reel.findMany({
+            where: { ...reelBaseWhere, publishedAt: null },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            take: reelTake,
+            select: { id: true, userId: true, videoUrl: true, publishedAt: true, createdAt: true },
+        }),
+    ]);
+
+    const candidates: { id: string; sortAt: Date; userId: string }[] = [];
+    const topPost = posts.find((r) => !blocked.has(r.userId));
+    if (topPost) candidates.push({ id: topPost.id, sortAt: topPost.createdAt, userId: topPost.userId });
+
+    for (const r of [...pubReels, ...legacyReels]) {
+        if (blocked.has(r.userId) || !isPlayableReelUrl(r.videoUrl)) continue;
+        candidates.push({ id: `reel:${r.id}`, sortAt: r.publishedAt ?? r.createdAt, userId: r.userId });
+    }
+    if (!candidates.length) return null;
+    candidates.sort((a, b) => compareMergedEntriesDesc({ sortAt: a.sortAt, sortId: a.id }, { sortAt: b.sortAt, sortId: b.id }));
+    const winner = candidates[0];
+    return {
+        id: winner.id,
+        createdAt: winner.sortAt.toISOString(),
+        isMine: winner.userId === viewerId,
+    };
 }
 
 export async function invalidateFeedCache(): Promise<void> {
-    await redisCacheService.del(FIRST_PAGE_CACHE_KEY).catch(() => undefined);
+    await Promise.allSettled([
+        redisCacheService.del(FIRST_PAGE_CACHE_KEY),
+        redisCacheService.del(FIRST_PAGE_REELS_CACHE_KEY),
+    ]);
 }
 
 export async function getUserPosts(viewerId: string, username: string, cursor: unknown): Promise<FeedPage<CommunityPostDto> & { author: CommunityAuthorDto | null }> {
@@ -1260,7 +1618,7 @@ function cleanClientId(raw: unknown): string | undefined {
     return typeof raw === 'string' && /^[\w-]{6,64}$/.test(raw) ? raw : undefined;
 }
 
-function parsePostKind(raw: unknown): CommunityPostKindDto {
+function parsePostKind(raw: unknown): 'TEXT' | 'TEAM_POLL' {
     return raw === 'TEAM_POLL' ? 'TEAM_POLL' : 'TEXT';
 }
 

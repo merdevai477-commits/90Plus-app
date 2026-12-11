@@ -21,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import {
+  isReelCommunityPost,
   pollChoices,
   pollTotal,
   pollVotedIndex,
@@ -31,9 +32,11 @@ import {
 import { useTranslation } from '../../src/i18n';
 import { PollVotersSheet } from './PollVotersSheet';
 import { CommunityAvatar } from './CommunityAvatar';
+import { CommunityReelVideo } from './CommunityReelVideo';
 import { RichText } from './RichText';
 import { formatCount } from './format';
 import { LikersSheet } from './LikersSheet';
+import { ReelLikersSheet } from '../reels/ReelLikersSheet';
 import { useCommunityTheme } from '../../hooks/useCommunityTheme';
 import { prefetchImages } from '../../utils/prefetchImages';
 import { AVATAR_SIZE, CARD_RADIUS, CI, COMMUNITY_LIGHT_ELEVATION, POST_IMAGE_RADIUS } from './theme';
@@ -51,6 +54,9 @@ export interface PostCardHandlers {
   onMention: (username: string) => void;
   onFollow?: (post: CommunityPost) => void;
   onVote?: (post: CommunityPost, optionIndex: number) => void;
+  onOpenReel?: (post: CommunityPost) => void;
+  onToggleReelMute?: () => void;
+  onActivateReel?: (post: CommunityPost) => void;
 }
 
 export interface PostCardLabels {
@@ -73,6 +79,10 @@ interface Props extends PostCardHandlers {
   labels: PostCardLabels;
   /** expo-image priority — keep high only for near-viewport cards. */
   imagePriority?: 'low' | 'normal' | 'high';
+  /** True only for the single currently active inline Reel card in the viewport. */
+  isReelActive?: boolean;
+  /** Shared feed mute state for inline Reel cards (defaults to true). */
+  isReelMuted?: boolean;
 }
 
 /** Fallback when a post has no stored dimensions. */
@@ -463,6 +473,8 @@ function PostCardBase({
   seeLess,
   labels,
   imagePriority = 'normal',
+  isReelActive = false,
+  isReelMuted = true,
   onLike,
   onDoubleTapLike,
   onComment,
@@ -474,6 +486,9 @@ function PostCardBase({
   onMention,
   onFollow,
   onVote,
+  onOpenReel,
+  onToggleReelMute,
+  onActivateReel,
 }: Props) {
   const { colors, isDark } = useCommunityTheme();
   const [likersOpen, setLikersOpen] = useState(false);
@@ -485,6 +500,7 @@ function PostCardBase({
   const openProfile = () => onProfile(post.author.username);
   const showFollow = !post.isMine && onFollow;
   const following = post.author.isFollowing;
+  const isReel = isReelCommunityPost(post);
 
   return (
     <View
@@ -548,38 +564,76 @@ function PostCardBase({
       </View>
 
       <View style={styles.body}>
-        {(!!post.content || post.kind === 'TEAM_POLL') && (
-          <View
-            style={[
-              styles.contentBox,
-              { backgroundColor: colors.contentBox },
-              post.kind === 'TEAM_POLL' && styles.contentBoxPoll,
-            ]}
-          >
+        {isReel ? (
+          <View style={styles.reelSection}>
             {!!post.content && (
-              <RichText
-                key={post.id}
-                text={post.content}
-                style={[styles.content, { fontFamily: fonts.medium, color: colors.textStrong }]}
-                onHashtag={onHashtag}
-                onMention={onMention}
-                collapseAfterLines={post.image ? 4 : 8}
-                seeMoreLabel={seeMore}
-                seeLessLabel={seeLess}
-              />
+              <View style={styles.reelCaptionWrap}>
+                <RichText
+                  key={post.id}
+                  text={post.content}
+                  style={[
+                    styles.reelCaption,
+                    {
+                      fontFamily: fonts.medium,
+                      color: colors.textStrong,
+                      textAlign: isAr ? 'right' : 'left',
+                    },
+                  ]}
+                  onHashtag={onHashtag}
+                  onMention={onMention}
+                  collapseAfterLines={3}
+                  seeMoreLabel={seeMore}
+                  seeLessLabel={seeLess}
+                />
+              </View>
             )}
-            {post.kind === 'TEAM_POLL' && (
-              <PollOptions post={post} isAr={isAr} fonts={fonts} onVote={onVote} onProfile={onProfile} />
-            )}
+            <CommunityReelVideo
+              reel={post.reel}
+              maxWidth={contentWidth}
+              isActive={isReelActive}
+              isMuted={isReelMuted}
+              imagePriority={imagePriority}
+              onOpenReel={() => onOpenReel?.(post)}
+              onToggleMute={() => onToggleReelMute?.()}
+              onActivateInline={() => onActivateReel?.(post)}
+            />
           </View>
+        ) : (
+          <>
+            {(!!post.content || post.kind === 'TEAM_POLL') && (
+              <View
+                style={[
+                  styles.contentBox,
+                  { backgroundColor: colors.contentBox },
+                  post.kind === 'TEAM_POLL' && styles.contentBoxPoll,
+                ]}
+              >
+                {!!post.content && (
+                  <RichText
+                    key={post.id}
+                    text={post.content}
+                    style={[styles.content, { fontFamily: fonts.medium, color: colors.textStrong }]}
+                    onHashtag={onHashtag}
+                    onMention={onMention}
+                    collapseAfterLines={post.image ? 4 : 8}
+                    seeMoreLabel={seeMore}
+                    seeLessLabel={seeLess}
+                  />
+                )}
+                {post.kind === 'TEAM_POLL' && (
+                  <PollOptions post={post} isAr={isAr} fonts={fonts} onVote={onVote} onProfile={onProfile} />
+                )}
+              </View>
+            )}
+            <PostImage
+              post={post}
+              width={contentWidth}
+              priority={imagePriority}
+              onOpen={(imageUrl) => onOpenImage(post, imageUrl)}
+              onDoubleTap={() => onDoubleTapLike(post)}
+            />
+          </>
         )}
-        <PostImage
-          post={post}
-          width={contentWidth}
-          priority={imagePriority}
-          onOpen={(imageUrl) => onOpenImage(post, imageUrl)}
-          onDoubleTap={() => onDoubleTapLike(post)}
-        />
         <View style={[styles.actions, { flexDirection: isAr ? 'row' : 'row-reverse' }]}>
           <ActionButton
             label={labels.share}
@@ -616,12 +670,21 @@ function PostCardBase({
         </View>
       </View>
 
-      <LikersSheet
-        postId={post.id}
-        visible={likersOpen}
-        onClose={() => setLikersOpen(false)}
-        onProfile={onProfile}
-      />
+      {isReel ? (
+        <ReelLikersSheet
+          reelId={post.reel.id}
+          visible={likersOpen}
+          onClose={() => setLikersOpen(false)}
+          onProfile={onProfile}
+        />
+      ) : (
+        <LikersSheet
+          postId={post.id}
+          visible={likersOpen}
+          onClose={() => setLikersOpen(false)}
+          onProfile={onProfile}
+        />
+      )}
     </View>
   );
 }
@@ -635,7 +698,9 @@ export const PostCard = memo(
     a.timeLabel === b.timeLabel &&
     a.fonts === b.fonts &&
     a.labels === b.labels &&
-    a.imagePriority === b.imagePriority,
+    a.imagePriority === b.imagePriority &&
+    a.isReelActive === b.isReelActive &&
+    a.isReelMuted === b.isReelMuted,
 );
 
 export const postCardStyles = StyleSheet.create({
@@ -699,6 +764,19 @@ const styles = StyleSheet.create({
   body: {
     gap: 22,
     width: '100%',
+  },
+  reelSection: {
+    gap: 12,
+    width: '100%',
+    alignItems: 'center',
+  },
+  reelCaptionWrap: {
+    width: '100%',
+  },
+  reelCaption: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '500',
   },
   contentBox: {
     borderRadius: 12,

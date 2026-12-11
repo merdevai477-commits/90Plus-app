@@ -66,9 +66,16 @@ export interface CommunityImage {
   placeholder: string | null;
 }
 
+export interface CommunityReelAttachment {
+  id: string;
+  videoUrl: string;
+  thumbnail: string | null;
+  views?: number;
+}
+
 export interface CommunityPost {
   id: string;
-  kind: 'TEXT' | 'TEAM_POLL';
+  kind: 'TEXT' | 'TEAM_POLL' | 'REEL';
   content: string;
   createdAt: string;
   /** First photo — legacy clients. */
@@ -76,12 +83,20 @@ export interface CommunityPost {
   /** All photos (1–3). Older API responses may omit this. */
   images?: CommunityImage[];
   poll: CommunityPoll | null;
+  reel?: CommunityReelAttachment | null;
   author: CommunityAuthor;
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
   likedByMe: boolean;
   isMine: boolean;
+}
+
+/** True when this feed item represents an inline Reel card. */
+export function isReelCommunityPost(
+  post: Pick<CommunityPost, 'kind' | 'reel'>,
+): post is Pick<CommunityPost, 'kind'> & { kind: 'REEL'; reel: CommunityReelAttachment } {
+  return post.kind === 'REEL' && Boolean(post.reel?.id && post.reel?.videoUrl);
 }
 
 /** Prefer `images`; fall back to singular `image` for older payloads. */
@@ -173,15 +188,27 @@ const json = (body: unknown): RequestInit => ({
 });
 
 export const communityApi = {
-  feed: (getToken: GetTokenFn, cursor?: string | null, sort: CommunityFeedSort = 'latest') =>
+  feed: (
+    getToken: GetTokenFn,
+    cursor?: string | null,
+    sort: CommunityFeedSort = 'latest',
+    includeReels = true,
+  ) =>
     request<CommunityPage<CommunityPost>>(
       getToken,
-      `/feed${qs({ cursor, sort: sort === 'latest' ? null : sort })}`,
+      `/feed${qs({
+        cursor,
+        sort: sort === 'latest' ? null : sort,
+        includeReels: sort === 'latest' && includeReels ? '1' : null,
+      })}`,
     ),
 
   /** Lightweight head check — id + createdAt only (for the "new posts" pill). */
-  feedPeek: (getToken: GetTokenFn) =>
-    request<{ id: string; createdAt: string; isMine: boolean } | null>(getToken, '/feed/peek'),
+  feedPeek: (getToken: GetTokenFn, includeReels = true) =>
+    request<{ id: string; createdAt: string; isMine: boolean } | null>(
+      getToken,
+      `/feed/peek${qs({ includeReels: includeReels ? '1' : null })}`,
+    ),
 
   trending: (getToken: GetTokenFn) => request<{ tag: string; count: number }[]>(getToken, '/trending'),
 

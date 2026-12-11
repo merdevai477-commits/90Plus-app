@@ -390,3 +390,7 @@ export function useVideos() {
     }
     return context;
 }
+
+export function useOptionalVideos() {
+    return useContext(VideosContext);
+}

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '@clerk/clerk-expo';
+import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 
@@ -36,6 +37,7 @@ export function useReelCommentThread(
   const s = t.community;
   const isAr = language === 'ar';
   const me = useCommunityMe();
+  const router = useRouter();
   const { getToken } = useAuth();
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
@@ -213,11 +215,21 @@ export function useReelCommentThread(
     try {
       const token = await getClerkBearerToken(getTokenRef.current);
       if (!token) throw new Error('AUTH');
-      const result = rootId
-        ? await ReelsService.addReply(token, reelId, rootId, content)
-        : await ReelsService.addComment(token, reelId, content);
-      const savedRaw = rootId ? result.reply : result.comment;
-      if (!result.success || !savedRaw) throw new Error(result.error || 'FAILED');
+      let savedRaw: any;
+      let ok = false;
+      let errMsg: string | undefined;
+      if (rootId) {
+        const res = await ReelsService.addReply(token, reelId, rootId, content);
+        ok = res.success;
+        savedRaw = res.reply;
+        errMsg = res.error;
+      } else {
+        const res = await ReelsService.addComment(token, reelId, content);
+        ok = res.success;
+        savedRaw = res.comment;
+        errMsg = res.error;
+      }
+      if (!ok || !savedRaw) throw new Error(errMsg || 'FAILED');
       const saved = mapReelComment({ ...savedRaw, parentId: rootId }, reelId, me.id);
       patch(temp.id, () => ({ ...saved, isMine: true, replies: [] }));
       return saved;
@@ -312,12 +324,12 @@ export function useReelCommentThread(
         onLike={toggleLike}
         onReply={(comment) => composerRef.current?.replyTo(comment)}
         onMenu={setMenu}
-        onProfile={navigateUserProfile}
+        onProfile={(username) => navigateUserProfile(router, username)}
         onHashtag={() => undefined}
-        onMention={navigateUserProfile}
+        onMention={(username) => navigateUserProfile(router, username)}
       />
     );
-  }, [fonts, isAr, loadMoreReplies, s, toggleLike]);
+  }, [fonts, isAr, loadMoreReplies, router, s, toggleLike]);
 
   const menuItems = useMemo<ActionMenuItem[]>(() => {
     if (!menu) return [];
@@ -326,7 +338,7 @@ export function useReelCommentThread(
       { key: 'copy', label: s.copyText, onPress: () => void Clipboard.setStringAsync(menu.content) },
     ];
     if (!menu.isMine) {
-      items.push({ key: 'profile', label: s.viewProfile, onPress: () => navigateUserProfile(menu.author.username) });
+      items.push({ key: 'profile', label: s.viewProfile, onPress: () => navigateUserProfile(router, menu.author.username) });
       items.push({ key: 'report', label: s.reportComment, destructive: true, onPress: () => setReportTarget(menu) });
     }
     if (menu.isMine) {
@@ -336,7 +348,7 @@ export function useReelCommentThread(
       items.push({ key: 'delete', label: s.delete, destructive: true, onPress: () => setDeleteTarget(menu) });
     }
     return items;
-  }, [menu, options?.canModerate, s]);
+  }, [menu, options?.canModerate, router, s]);
 
   const reportItems = useMemo<ActionMenuItem[]>(
     () => REPORT_REASONS.map((reason) => ({

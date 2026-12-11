@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,17 +7,19 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ArrowUp, MessagesSquare, RefreshCw } from 'lucide-react-native';
 
 import ImageViewerModal from '../common/ImageViewerModal';
-import { communityApi, postImages, type CommunityPost } from '../../services/community.api';
+import { communityApi, isReelCommunityPost, postImages, type CommunityPost } from '../../services/community.api';
 import { useTranslation } from '../../src/i18n';
+import { useReelUploadEventsStore } from '../../src/store/useReelUploadEventsStore';
 import { getAppFont } from '../../utils/fontSetup';
 import { prefetchImages } from '../../utils/prefetchImages';
 import { useCommunityPosts, useCommunityToken, type CommunityFeedSource } from '../../hooks/community/useCommunityFeed';
 import { REPORT_REASONS, usePostActions } from '../../hooks/community/usePostActions';
 import { discardPending, retryPending, usePublishStore, type PendingPost } from '../../hooks/community/publishQueue';
-import { communityKeys, findPost } from '../../hooks/community/communityCache';
+import { communityKeys, findPost, updatePostEverywhere } from '../../hooks/community/communityCache';
 import { ActionMenu, type ActionMenuItem } from './ActionMenu';
 import { ConfirmSheet } from './ConfirmSheet';
 import { CommentsSheet } from './CommentsSheet';
+import { ReelCommentsSheet } from '../reels/ReelCommentsSheet';
 import { FeedSkeleton } from './FeedSkeleton';
 import { GhostPostCard } from './GhostPostCard';
 import { PostCard } from './PostCard';
@@ -68,29 +70,62 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
   const [deleteTarget, setDeleteTarget] = useState<CommunityPost | null>(null);
   const [viewerUrl, setViewerUrl] = useState<string | null>(null);
   const [sheetPostId, setSheetPostId] = useState<string | null>(null);
+  const [reelCommentsPostId, setReelCommentsPostId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [isFeedFocused, setIsFeedFocused] = useState(true);
+  const [activeReelPostId, setActiveReelPostId] = useState<string | null>(null);
+  const [feedMuted, setFeedMuted] = useState(true);
 
   useEffect(() => {
     onPostsCount?.(feed.postsCount);
   }, [feed.postsCount, onPostsCount]);
 
-  // Warm images for the first posts (all slides) so multi-photo posts open cleanly.
+  // Warm images and reel thumbnails for the first cards.
   useEffect(() => {
     const urls = feed.posts
       .slice(0, 6)
-      .flatMap((p) => postImages(p).map((img) => img.url))
+      .flatMap((p) => {
+        const imgs = postImages(p).map((img) => img.url);
+        if (p.reel?.thumbnail) imgs.push(p.reel.thumbnail);
+        return imgs;
+      })
       .filter((u): u is string => !!u);
     if (urls.length) void prefetchImages(urls);
   }, [feed.posts]);
 
+  // Refresh community feed when a newly uploaded reel finishes Mux processing.
+  const readyTick = useReelUploadEventsStore((st) => st.readyTick);
+  useEffect(() => {
+    if (readyTick === 0 || source.kind !== 'feed') return;
+    void qc.invalidateQueries({ queryKey: communityKeys.feed });
+  }, [qc, readyTick, source.kind]);
+
   useFocusEffect(
-    useCallback(
-      () => () => {
+    useCallback(() => {
+      setIsFeedFocused(true);
+      return () => {
+        setIsFeedFocused(false);
         setSheetPostId(null);
+        setReelCommentsPostId(null);
         setViewerUrl(null);
-      },
-      [],
-    ),
+      };
+    }, []),
+  );
+
+  const viewabilityConfig = useRef({
+    itemVisiblePercentThreshold: 60,
+    minimumViewTime: 80,
+  }).current;
+
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken<Row>[] }) => {
+      const visibleReel = viewableItems.find(
+        (v) => v.isViewable && v.item?.type === 'post' && isReelCommunityPost(v.item.post),
+      );
+      const nextId = visibleReel?.item?.type === 'post' ? visibleReel.item.post.id : null;
+      setActiveReelPostId((prev) => (prev === nextId ? prev : nextId));
+    },
+    [],
   );
 
   const fonts = useMemo(
@@ -146,9 +181,14 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
     const url = imageUrl ?? p.image?.url;
     if (url) setViewerUrl(url);
   }, []);
-  const onComment = useCallback((p: CommunityPost) => setSheetPostId(p.id), []);
+  const onComment = useCallback((p: CommunityPost) => {
+    if (isReelCommunityPost(p)) setReelCommentsPostId(p.id);
+    else setSheetPostId(p.id);
+  }, []);
   const onMenu = useCallback((p: CommunityPost) => setMenuPost(p), []);
   const onShare = useCallback((p: CommunityPost) => void actions.share(p), [actions]);
+  const onToggleReelMute = useCallback(() => setFeedMuted((prev) => !prev), []);
+  const onActivateReel = useCallback((p: CommunityPost) => setActiveReelPostId(p.id), []);
 
   const ghostLabels = useMemo(
     () => ({ publishing: s.ghostUploading, failed: s.failedToPost, retry: s.retry, edit: s.edit, discard: s.discard }),
@@ -188,6 +228,14 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
           />
         );
       }
+      const isReel = isReelCommunityPost(item.post);
+      const canPlayInline =
+        isReel &&
+        isFeedFocused &&
+        !sheetPostId &&
+        !reelCommentsPostId &&
+        !viewerUrl &&
+        activeReelPostId === item.post.id;
       return (
         <PostCard
           post={item.post}
@@ -199,6 +247,8 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
           seeLess={s.seeLess}
           labels={postCardLabels}
           imagePriority={index < 3 ? 'high' : index < 8 ? 'normal' : 'low'}
+          isReelActive={canPlayInline}
+          isReelMuted={feedMuted}
           onLike={actions.toggleLike}
           onDoubleTapLike={actions.likeOnce}
           onComment={onComment}
@@ -210,37 +260,72 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
           onMention={actions.openProfile}
           onFollow={actions.toggleFollow}
           onVote={actions.votePoll}
+          onOpenReel={actions.openReel}
+          onToggleReelMute={onToggleReelMute}
+          onActivateReel={onActivateReel}
         />
       );
     },
-    [actions, fonts, ghostLabels, isAr, metrics.contentWidth, onComment, onMenu, onOpenImage, onShare, postCardLabels, router, s],
+    [
+      actions,
+      activeReelPostId,
+      feedMuted,
+      fonts,
+      ghostLabels,
+      isAr,
+      isFeedFocused,
+      metrics.contentWidth,
+      onActivateReel,
+      onComment,
+      onMenu,
+      onOpenImage,
+      onShare,
+      onToggleReelMute,
+      postCardLabels,
+      reelCommentsPostId,
+      router,
+      s,
+      sheetPostId,
+      viewerUrl,
+    ],
   );
 
   const menuItems = useMemo<ActionMenuItem[]>(() => {
     const p = menuPost;
     if (!p) return [];
     const items: ActionMenuItem[] = [];
+    const isReel = isReelCommunityPost(p);
     if (p.isMine) {
-      items.push({
-        key: 'edit',
-        label: s.editText,
-        onPress: () => router.push({ pathname: '/community/compose', params: { edit: p.id } }),
-      });
-      items.push({
-        key: 'photo',
-        label: p.image ? s.changePhoto : s.addPhoto,
-        onPress: () => router.push({ pathname: '/community/compose', params: { edit: p.id, photo: '1' } }),
-      });
+      if (!isReel) {
+        items.push({
+          key: 'edit',
+          label: s.editText,
+          onPress: () => router.push({ pathname: '/community/compose', params: { edit: p.id } }),
+        });
+        items.push({
+          key: 'photo',
+          label: p.image ? s.changePhoto : s.addPhoto,
+          onPress: () => router.push({ pathname: '/community/compose', params: { edit: p.id, photo: '1' } }),
+        });
+      }
       if (p.content) items.push({ key: 'copy', label: s.copyText, onPress: () => void actions.copyText(p.content) });
       items.push({ key: 'delete', label: s.delete, destructive: true, onPress: () => setDeleteTarget(p) });
     } else {
       if (p.content) items.push({ key: 'copy', label: s.copyText, onPress: () => void actions.copyText(p.content) });
-      items.push({ key: 'report', label: s.reportPost, destructive: true, onPress: () => actions.askReport('post', p.id) });
+      items.push({
+        key: 'report',
+        label: s.reportPost,
+        destructive: true,
+        onPress: () => actions.askReport(isReel ? 'reel' : 'post', p.id),
+      });
     }
     return items;
   }, [actions, menuPost, router, s]);
 
   const sheetPost = sheetPostId ? (feed.posts.find((p) => p.id === sheetPostId) ?? findPost(qc, sheetPostId) ?? null) : null;
+  const reelSheetPost = reelCommentsPostId
+    ? (feed.posts.find((p) => p.id === reelCommentsPostId) ?? findPost(qc, reelCommentsPostId) ?? null)
+    : null;
 
   const listHeader = useMemo(
     () => (
@@ -282,12 +367,16 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
         getItemType={(r) =>
           r.type === 'ghost'
             ? 'ghost'
-            : r.post.kind === 'TEAM_POLL'
-              ? 'post-poll'
-              : postImages(r.post).length
-                ? 'post-image'
-                : 'post-text'
+            : isReelCommunityPost(r.post)
+              ? 'post-reel'
+              : r.post.kind === 'TEAM_POLL'
+                ? 'post-poll'
+                : postImages(r.post).length
+                  ? 'post-image'
+                  : 'post-text'
         }
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={viewabilityConfig}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={empty}
         ListFooterComponent={
@@ -355,6 +444,24 @@ export function CommunityFeedList({ source, header, showPending = false, topPadd
       />
       <ImageViewerModal visible={!!viewerUrl} imageUrl={viewerUrl ?? ''} onClose={() => setViewerUrl(null)} />
       <CommentsSheet post={sheetPost} onClose={() => setSheetPostId(null)} />
+      <ReelCommentsSheet
+        reelId={reelSheetPost?.reel?.id ?? null}
+        canModerate={reelSheetPost?.isMine}
+        onClose={() => setReelCommentsPostId(null)}
+        onAdded={() => {
+          if (reelSheetPost) {
+            updatePostEverywhere(qc, reelSheetPost.id, (p) => ({ ...p, commentsCount: p.commentsCount + 1 }));
+          }
+        }}
+        onRemoved={() => {
+          if (reelSheetPost) {
+            updatePostEverywhere(qc, reelSheetPost.id, (p) => ({
+              ...p,
+              commentsCount: Math.max(0, p.commentsCount - 1),
+            }));
+          }
+        }}
+      />
     </View>
   );
 }

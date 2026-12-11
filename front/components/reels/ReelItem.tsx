@@ -102,6 +102,8 @@ interface ReelItemProps {
     isOwnReel?: boolean;
     /** Exact feed viewport height — must match FlatList snap interval */
     itemHeight?: number;
+    /** When true (e.g. stack screen without BottomNav), reduces bottom padding. */
+    hideTabClearance?: boolean;
     /** Active player reached readyToPlay — parent can warm the next reel. */
     onPlayerReadyToPlay?: () => void;
 }
@@ -145,6 +147,7 @@ const ReelItemComponent: React.FC<ReelItemProps> = ({
     onDeleteReel,
     onEditReel,
     itemHeight,
+    hideTabClearance = false,
     onPlayerReadyToPlay,
 }) => {
     const [showHeartAnimation, setShowHeartAnimation] = useState(false);
@@ -163,7 +166,7 @@ const ReelItemComponent: React.FC<ReelItemProps> = ({
 
     const { t, language } = useTranslation();
     const insets = useSafeAreaInsets();
-    const bottomClearance = REELS_TAB_CLEARANCE + Math.max(insets.bottom, 12);
+    const bottomClearance = (hideTabClearance ? 20 : REELS_TAB_CLEARANCE) + Math.max(insets.bottom, 12);
     const topClearance = Math.max(insets.top, 12) + 56; // below For You header
     const cellHeight = itemHeight && itemHeight > 0 ? itemHeight : FALLBACK_HEIGHT;
     // Meta sits on the left rail; keep captions flush under the avatar.
@@ -1035,6 +1038,7 @@ function reelItemPropsAreEqual(prev: ReelItemProps, next: ReelItemProps): boolea
     if (prev.shouldMountPlayer !== next.shouldMountPlayer) return false;
     if (prev.playerGeneration !== next.playerGeneration) return false;
     if (prev.itemHeight !== next.itemHeight) return false;
+    if (prev.hideTabClearance !== next.hideTabClearance) return false;
     if (prev.isOwnReel !== next.isOwnReel) return false;
     if (prev.feedMuted !== next.feedMuted) return false;
     if (prev.reel.id !== next.reel.id) return false;

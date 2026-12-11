@@ -23,6 +23,7 @@ import {
   passthroughFromMuxEvent,
   resolveReelForMuxEvent,
 } from '../services/reel-mux-reconcile.service';
+import { invalidateFeedCache as invalidateCommunityFeedCache } from '../services/community.service';
 
 
 const router = Router();
@@ -202,6 +203,7 @@ async function handleAssetReady(event: any): Promise<void> {
   });
 
   // Invalidate feed cache so the new READY reel appears immediately
+  await invalidateCommunityFeedCache().catch(() => undefined);
   try {
     const { getRedisClient } = await import('../lib/redis');
     const redis = getRedisClient();

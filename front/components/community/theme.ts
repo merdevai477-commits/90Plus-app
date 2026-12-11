@@ -146,6 +146,9 @@ export const C = COMMUNITY_THEME.dark;
 
 export const POST_IMAGE_HEIGHT = 216;
 export const POST_IMAGE_RADIUS = 16;
+export const POST_REEL_WIDTH = 210;
+export const POST_REEL_HEIGHT = 380;
+export const POST_REEL_RADIUS = 18;
 export const CARD_RADIUS = 17;
 export const AVATAR_SIZE = 42;
 export const COMMENT_AVATAR_SIZE = 36;
@@ -168,4 +171,8 @@ export const CI = {
   composerPlus: require('../../assets/community/composer-plus.svg'),
   composerSmile: require('../../assets/community/composer-smile.svg'),
   composerPoll: require('../../assets/community/composer-poll.svg'),
+  videoPlay: require('../../assets/community/video-play.svg'),
+  videoReplay: require('../../assets/community/video-replay.svg'),
+  videoSoundOff: require('../../assets/community/video-sound-off.svg'),
+  videoSoundOn: require('../../assets/community/video-sound-on.svg'),
 } as const;
