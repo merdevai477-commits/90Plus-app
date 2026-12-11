@@ -140,6 +140,12 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
+          name="messages"
+          options={{
+            title: "Chat",
+          }}
+        />
+        <Tabs.Screen
           name="predict-and-win"
           options={{
             href: null,

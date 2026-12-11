@@ -19,7 +19,7 @@ export const TAB_BUBBLE_WIDTHS: Record<LiquidTabItem['id'], number> = {
   matches: 94,
   rank: 92,
   community: 92,
-  reels: 72,
+  messages: 72,
   ai: 58,
   profile: 88,
 };
@@ -88,11 +88,11 @@ export const LIQUID_TAB_ITEMS: LiquidTabItem[] = [
     icon: 'community',
   },
   {
-    id: 'reels',
-    label: 'Reels',
-    route: '/(tabs)/reels',
+    id: 'messages',
+    label: 'Chat',
+    route: '/(tabs)/messages',
     accent: '#EC4899',
-    icon: 'reels',
+    icon: 'messages',
   },
   {
     id: 'ai',

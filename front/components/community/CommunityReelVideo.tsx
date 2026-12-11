@@ -16,7 +16,7 @@ import * as Haptics from 'expo-haptics';
 import { useAuth } from '@clerk/clerk-expo';
 
 import { getApiUrl } from '../../config/api.config';
-import { PURPLE_PRIMARY } from '../../constants/tokens';
+import { useCommunityTheme } from '../../hooks/useCommunityTheme';
 import type { CommunityReelAttachment } from '../../services/community.api';
 import { ReelsService } from '../../src/services/authService';
 import { logger } from '../../utils/logger';
@@ -82,6 +82,7 @@ function ActiveInlineReelPlayer({
   onOpenReel,
   onToggleMute,
 }: ActivePlayerProps) {
+  const { isDark } = useCommunityTheme();
   const { getToken } = useAuth();
   const getTokenRef = useRef(getToken);
   getTokenRef.current = getToken;
@@ -284,9 +285,10 @@ function ActiveInlineReelPlayer({
   }, [onToggleMute]);
 
   const showPoster = Boolean(reel.thumbnail) && (!isReady || hasError || invalidSource);
+  const frameBorderStyle = isDark ? styles.frameBorderDark : styles.frameBorderLight;
 
   return (
-    <View style={[styles.frame, { width, height }]}>
+    <View style={[styles.frame, frameBorderStyle, { width, height }]}>
       {reel.thumbnail ? (
         <ExpoImage
           source={{ uri: reel.thumbnail }}
@@ -326,7 +328,7 @@ function ActiveInlineReelPlayer({
       {showSpinner && !hasEnded && !hasError ? (
         <View style={styles.centerOverlay} pointerEvents="none">
           <View style={styles.spinnerBadge}>
-            <ActivityIndicator size="small" color={PURPLE_PRIMARY} />
+            <ActivityIndicator size="small" color="#FFFFFF" />
           </View>
         </View>
       ) : null}
@@ -377,13 +379,14 @@ function StaticPosterCard({
   onOpenReel: () => void;
   onActivateInline: () => void;
 }) {
+  const { isDark } = useCommunityTheme();
   const handlePlayInline = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     onActivateInline();
   }, [onActivateInline]);
 
   return (
-    <View style={[styles.frame, { width, height }]}>
+    <View style={[styles.frame, isDark ? styles.frameBorderDark : styles.frameBorderLight, { width, height }]}>
       {reel.thumbnail ? (
         <ExpoImage
           source={{ uri: reel.thumbnail }}
@@ -484,6 +487,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#120A22',
     alignSelf: 'center',
   },
+  frameBorderLight: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(75, 31, 163, 0.14)',
+  },
+  frameBorderDark: {
+    borderWidth: 1,
+    borderColor: 'rgba(139, 92, 246, 0.28)',
+  },
   hiddenVideo: {
     opacity: 0.01,
   },
@@ -496,7 +507,9 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 30,
-    backgroundColor: 'rgba(9, 7, 19, 0.6)',
+    backgroundColor: 'rgba(9, 7, 19, 0.64)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -507,7 +520,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(9, 7, 19, 0.6)',
+    backgroundColor: 'rgba(9, 7, 19, 0.64)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -515,7 +530,9 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(9, 7, 19, 0.65)',
+    backgroundColor: 'rgba(9, 7, 19, 0.68)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },

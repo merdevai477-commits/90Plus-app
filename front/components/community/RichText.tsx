@@ -34,7 +34,7 @@ export const RichText = memo(function RichText({
   align,
 }: Props) {
   const router = useRouter();
-  const { colors } = useCommunityTheme();
+  const { colors, isDark } = useCommunityTheme();
   const segments = useMemo(() => parseRichText(text), [text]);
   const detectedRtl = useMemo(() => isArabicText(text), [text]);
   // `align` only pins the block edge (e.g. under a left-side reel avatar);
@@ -82,7 +82,7 @@ export const RichText = memo(function RichText({
               );
             case 'everyone':
               return (
-                <Text key={i} style={{ color: '#F8C94A', fontWeight: '700' }} suppressHighlighting>
+                <Text key={i} style={{ color: isDark ? '#F8C94A' : '#B45309', fontWeight: '700' }} suppressHighlighting>
                   {seg.text}
                 </Text>
               );
@@ -109,7 +109,7 @@ export const RichText = memo(function RichText({
               return (
                 <Text
                   key={i}
-                  style={{ color: '#7DB7FF', textDecorationLine: 'underline' }}
+                  style={{ color: isDark ? '#7DB7FF' : '#2563EB', textDecorationLine: 'underline' }}
                   onPress={() => void Linking.openURL(seg.url).catch(() => undefined)}
                   suppressHighlighting
                 >

@@ -4085,6 +4085,7 @@ export const ar = {
     matches: 'المباريات',
     rank: 'المسابقات',
     community: 'المجتمع',
+    messages: 'شات',
     reels: 'ريلز',
     ai: 'الذكاء',
     profile: 'حسابي',

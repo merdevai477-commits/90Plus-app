@@ -86,9 +86,9 @@ describe('Community inline Reel post integration', () => {
     });
   });
 
-  it('matches Figma 210x380 dimensions on phone cards and scales down proportionally on narrow containers', () => {
-    expect(computeExpectedFrame(344)).toEqual({ width: 210, height: 380 });
-    expect(computeExpectedFrame(180)).toEqual({ width: 180, height: 326 });
+  it('matches 248x410 dimensions on phone cards and scales down proportionally on narrow containers', () => {
+    expect(computeExpectedFrame(344)).toEqual({ width: 248, height: 410 });
+    expect(computeExpectedFrame(180)).toEqual({ width: 180, height: 298 });
   });
 
   it('syncs like, comment, follow, and delete mutations back to Community React Query cache', () => {

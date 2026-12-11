@@ -4175,6 +4175,7 @@ export const en = {
     matches: 'Matches',
     rank: 'Competitions',
     community: 'Community',
+    messages: 'Chat',
     reels: 'Reels',
     ai: 'AI',
     profile: 'Profile',

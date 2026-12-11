@@ -39,10 +39,10 @@ function resolveActiveIndex(pathname: string | null): number {
   if (p.includes('match-details') || (p.includes('matches') && !p.includes('predict-and-win'))) {
     return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'matches');
   }
-  if (p.includes('reels')) {
-    return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'reels');
+  if (p.includes('messages')) {
+    return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'messages');
   }
-  if (p.includes('community')) {
+  if (p.includes('community') || p.includes('reels')) {
     return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'community');
   }
   if (p.includes('chat')) {

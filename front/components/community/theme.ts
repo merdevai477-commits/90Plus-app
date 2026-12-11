@@ -146,8 +146,8 @@ export const C = COMMUNITY_THEME.dark;
 
 export const POST_IMAGE_HEIGHT = 216;
 export const POST_IMAGE_RADIUS = 16;
-export const POST_REEL_WIDTH = 210;
-export const POST_REEL_HEIGHT = 380;
+export const POST_REEL_WIDTH = 248;
+export const POST_REEL_HEIGHT = 410;
 export const POST_REEL_RADIUS = 18;
 export const CARD_RADIUS = 17;
 export const AVATAR_SIZE = 42;
