@@ -60,6 +60,7 @@ import { CoinsInfoModal } from '../../components/common/CoinsInfoModal';
 import { LevelInfoModal } from '../../components/common/LevelInfoModal';
 import { StreakInfoModal } from '../../components/common/StreakInfoModal';
 import { usePublicUserPredictions } from '../../hooks/usePublicUserPredictions';
+import { useMockMessagesStore } from '../../components/messages/mockMessagesStore';
 import { ProfileErrorBoundary } from '../../components/common/ProfileErrorBoundary';
 import { logger } from '../../utils/logger';
 import {
@@ -468,6 +469,32 @@ function UserProfileScreen() {
     } catch { /* cancelled */ }
   };
 
+  const handleOpenChat = () => {
+    if (!user) return;
+    const displayName = (user.displayName || user.username || 'User').trim();
+    const parts = displayName.split(/\s+/).filter(Boolean);
+    const initials =
+      parts.length >= 2
+        ? `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase()
+        : displayName.slice(0, 2).toUpperCase();
+    const conversationId = useMockMessagesStore.getState().startOrOpenConversation({
+      id: `u-${user.id || user.username}`,
+      name: displayName,
+      initials,
+      avatar: user.avatar ?? null,
+      isOnline: true,
+      statusTextAr: 'متصل الآن',
+      statusTextEn: 'Online now',
+      verified: Boolean(user.isVerified),
+      isDeveloper: Boolean(user.isDeveloper),
+      favoriteTeamAr: user.favoriteTeam ?? undefined,
+      favoriteTeamEn: user.favoriteTeam ?? undefined,
+      bioAr: user.bio ?? undefined,
+      bioEn: user.bio ?? undefined,
+    });
+    router.push({ pathname: '/messages/[id]', params: { id: conversationId } });
+  };
+
   const handleVideoPress = (video: UserReel) => {
     const viewsRaw = video.views;
     setSelectedReelSocial({
@@ -718,49 +745,130 @@ function UserProfileScreen() {
           showLessBioLabel={t.profile.showLess}
           actionBelowName={
             !blockedMe ? (
-              <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
-                <TouchableOpacity
-                  onPress={handleFollow}
-                  activeOpacity={0.88}
-                  style={s.followTouchable}
-                >
-                  {user.isFollowing ? (
-                    <View
-                      style={[
-                        s.unfollowBtn,
-                        {
-                          backgroundColor: profileIsDark
-                            ? 'rgba(139,92,246,0.16)'
-                            : profileColors.profilePrimarySoft,
-                          borderColor: profileColors.profilePrimary,
-                        },
-                      ]}
-                    >
-                      <Ionicons
-                        name="person-remove-outline"
-                        size={20}
-                        color={profileColors.profilePrimary}
-                      />
-                      <Text style={[s.unfollowTxt, { color: profileColors.profilePrimary }]}>
-                        {t.publicProfile.unfollow}
-                      </Text>
-                    </View>
-                  ) : (
-                    <LinearGradient
-                      colors={[profileColors.profilePrimary, '#4B1FA3']}
-                      style={s.followBtn}
-                      start={{ x: 0.5, y: 0 }}
-                      end={{ x: 0.5, y: 1 }}
-                    >
-                      <Text style={s.followTxt}>
-                        {user.isFollowingMe
-                          ? t.publicProfile.followBack
-                          : t.publicProfile.follow}
-                      </Text>
-                    </LinearGradient>
-                  )}
-                </TouchableOpacity>
-              </Animated.View>
+              <View
+                style={[
+                  s.profileActionsRow,
+                  { flexDirection: language === 'ar' ? 'row-reverse' : 'row' },
+                ]}
+              >
+                {user.isFollowing ? (
+                  <>
+                    {!isBlocked ? (
+                      <TouchableOpacity
+                        onPress={handleOpenChat}
+                        activeOpacity={0.88}
+                        style={s.actionBtnFlex}
+                      >
+                        <LinearGradient
+                          colors={[profileColors.profilePrimary, '#4B1FA3']}
+                          style={s.followBtn}
+                          start={{ x: 0.5, y: 0 }}
+                          end={{ x: 0.5, y: 1 }}
+                        >
+                          <Ionicons name="chatbubble-ellipses-outline" size={19} color="#FFFFFF" />
+                          <Text style={s.actionPrimaryTxt} numberOfLines={1}>
+                            {language === 'ar' ? 'محادثة' : 'Chat'}
+                          </Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    ) : null}
+
+                    <Animated.View style={[s.actionBtnFlex, { transform: [{ scale: scaleAnim }] }]}>
+                      <TouchableOpacity
+                        onPress={handleFollow}
+                        activeOpacity={0.88}
+                        style={s.followTouchable}
+                      >
+                        <View
+                          style={[
+                            s.unfollowBtn,
+                            {
+                              backgroundColor: profileIsDark
+                                ? 'rgba(139,92,246,0.16)'
+                                : profileColors.profilePrimarySoft,
+                              borderColor: profileColors.profilePrimary,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="person-remove-outline"
+                            size={18}
+                            color={profileIsDark ? '#C4B5FD' : profileColors.profilePrimary}
+                          />
+                          <Text
+                            style={[
+                              s.unfollowTxt,
+                              { color: profileIsDark ? '#C4B5FD' : profileColors.profilePrimary },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {t.publicProfile.unfollow}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    </Animated.View>
+                  </>
+                ) : (
+                  <>
+                    <Animated.View style={[s.actionBtnFlex, { transform: [{ scale: scaleAnim }] }]}>
+                      <TouchableOpacity
+                        onPress={handleFollow}
+                        activeOpacity={0.88}
+                        style={s.followTouchable}
+                      >
+                        <LinearGradient
+                          colors={[profileColors.profilePrimary, '#4B1FA3']}
+                          style={s.followBtn}
+                          start={{ x: 0.5, y: 0 }}
+                          end={{ x: 0.5, y: 1 }}
+                        >
+                          <Ionicons name="person-add-outline" size={18} color="#FFFFFF" />
+                          <Text style={s.actionPrimaryTxt} numberOfLines={1}>
+                            {user.isFollowingMe
+                              ? t.publicProfile.followBack
+                              : t.publicProfile.follow}
+                          </Text>
+                        </LinearGradient>
+                      </TouchableOpacity>
+                    </Animated.View>
+
+                    {!isBlocked ? (
+                      <TouchableOpacity
+                        onPress={handleOpenChat}
+                        activeOpacity={0.88}
+                        style={s.actionBtnFlex}
+                      >
+                        <View
+                          style={[
+                            s.unfollowBtn,
+                            {
+                              backgroundColor: profileIsDark
+                                ? 'rgba(139,92,246,0.16)'
+                                : profileColors.profilePrimarySoft,
+                              borderColor: profileColors.profilePrimary,
+                            },
+                          ]}
+                        >
+                          <Ionicons
+                            name="chatbubble-ellipses-outline"
+                            size={18}
+                            color={profileIsDark ? '#C4B5FD' : profileColors.profilePrimary}
+                          />
+                          <Text
+                            style={[
+                              s.unfollowTxt,
+                              { color: profileIsDark ? '#C4B5FD' : profileColors.profilePrimary },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {language === 'ar' ? 'إرسال رسالة' : 'Message'}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ) : null}
+                  </>
+                )}
+              </View>
             ) : null
           }
         />
@@ -1004,14 +1112,24 @@ const s = StyleSheet.create({
     marginTop: 12,
     marginBottom: 16,
   },
+  profileActionsRow: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 10,
+  },
+  actionBtnFlex: {
+    flex: 1,
+  },
   followTouchable: { borderRadius: 16, overflow: 'hidden', width: '100%' },
 
   followBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 54,
+    gap: 7,
+    height: 50,
     borderRadius: 16,
+    paddingHorizontal: 12,
     width: '100%',
     shadowColor: '#460BCB',
     shadowOffset: { width: 0, height: 0 },
@@ -1020,22 +1138,24 @@ const s = StyleSheet.create({
     elevation: 6,
   },
   followTxt: { color: '#fff', fontSize: 20, fontWeight: '600' },
+  actionPrimaryTxt: { color: '#fff', fontSize: 15.5, fontWeight: '700' },
 
   unfollowBtn: {
-    height: 54,
+    height: 50,
     borderRadius: 16,
+    paddingHorizontal: 12,
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
     backgroundColor: ProfileTheme.colors.profilePrimarySoft,
     borderWidth: 1.5,
     borderColor: ProfileTheme.colors.profilePrimary,
   },
   unfollowTxt: {
     color: ProfileTheme.colors.profilePrimary,
-    fontSize: 17,
+    fontSize: 15,
     fontWeight: '700',
   },
 

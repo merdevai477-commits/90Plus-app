@@ -83,7 +83,8 @@ const BottomNav = memo(function BottomNav() {
   const isPredictAndWinStack = /predict-and-win\/.+/.test(pathname ?? '');
   const isMatchDetails = pathname?.includes('match-details');
   const isCommunityStack = /\/community\/.+/.test(pathname ?? '');
-  const hidden = isChat || isPredictAndWinStack || isMatchDetails || isCommunityStack;
+  const isMessagesStack = /\/messages\/.+/.test(pathname ?? '');
+  const hidden = isChat || isPredictAndWinStack || isMatchDetails || isCommunityStack || isMessagesStack;
 
   const activeIndex = useMemo(
     () => resolveActiveIndex(pathname),

@@ -374,6 +374,14 @@ function RootLayoutNav() {
           contentStyle: { backgroundColor: '#05010D' },
         }}
       />
+      <Stack.Screen
+        name="messages/new"
+        options={{ headerShown: false, animation: 'slide_from_right' }}
+      />
+      <Stack.Screen
+        name="messages/[id]"
+        options={{ headerShown: false, animation: 'slide_from_right' }}
+      />
       <Stack.Screen name="notification-preferences" options={{ headerShown: false }} />
       <Stack.Screen name="modal" options={{ presentation: "modal" }} />
       <Stack.Screen name="push-diagnostics" options={{ title: 'Push Diagnostics' }} />
