@@ -6,10 +6,18 @@ import { ACCENT } from '../../constants/ui';
 import BadgeIcon from '../identity/BadgeIcon';
 import DeveloperBadge from '../profile/DeveloperBadge';
 import VerifiedBadge from '../profile/VerifiedBadge';
-import type { MockChatUser } from './mockMessagesStore';
+import type { DmBadgeDTO } from '../../services/messagesApi';
+
+export interface BadgeUserLike {
+  isVerified?: boolean;
+  verified?: boolean;
+  isDeveloper?: boolean;
+  badge?: Pick<DmBadgeDTO, 'key' | 'accent'> | null;
+  equippedBadge?: { key: string; accent: string } | null;
+}
 
 interface ChatUserBadgesProps {
-  user: MockChatUser;
+  user: BadgeUserLike;
   isAr: boolean;
   size?: number;
   /** When true (e.g. inside Profile Quick-Sheet), tapping Verified/Developer opens official info modal */
@@ -31,7 +39,9 @@ export const ChatUserBadges = memo(function ChatUserBadges({
   interactive = false,
   onSelectedCard = false,
 }: ChatUserBadgesProps) {
-  const hasAny = Boolean(user.verified || user.isDeveloper || user.equippedBadge);
+  const isVerified = Boolean(user.isVerified ?? user.verified);
+  const equippedBadge = user.badge ?? user.equippedBadge ?? null;
+  const hasAny = Boolean(isVerified || user.isDeveloper || equippedBadge);
   if (!hasAny) return null;
 
   return (
@@ -41,7 +51,7 @@ export const ChatUserBadges = memo(function ChatUserBadges({
         { flexDirection: isAr ? 'row-reverse' : 'row' },
       ]}
     >
-      {user.verified ? (
+      {isVerified ? (
         interactive ? (
           <VerifiedBadge size={size} />
         ) : (
@@ -92,10 +102,10 @@ export const ChatUserBadges = memo(function ChatUserBadges({
         )
       ) : null}
 
-      {user.equippedBadge ? (
+      {equippedBadge ? (
         <BadgeIcon
-          badgeKey={user.equippedBadge.key}
-          accent={user.equippedBadge.accent}
+          badgeKey={equippedBadge.key}
+          accent={equippedBadge.accent}
           size={size + 2}
         />
       ) : null}

@@ -3,13 +3,23 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const API_URL = getApiUrl();
 
+async function resolveBearerToken(explicitToken?: string | null): Promise<string | null> {
+  if (explicitToken) return explicitToken;
+  return AsyncStorage.getItem('@session_token');
+}
+
 export class ReportService {
   /**
    * Report a reel
    */
-  static async reportReel(reelId: string, reason: string, additionalInfo?: string): Promise<void> {
+  static async reportReel(
+    reelId: string,
+    reason: string,
+    additionalInfo?: string,
+    clerkToken?: string | null,
+  ): Promise<void> {
     try {
-      const token = await AsyncStorage.getItem('@session_token');
+      const token = await resolveBearerToken(clerkToken);
 
       const response = await fetch(`${API_URL}/reports/reel/${reelId}`, {
         method: 'POST',
@@ -34,9 +44,14 @@ export class ReportService {
   /**
    * Report a comment
    */
-  static async reportComment(commentId: string, reason: string, additionalInfo?: string): Promise<void> {
+  static async reportComment(
+    commentId: string,
+    reason: string,
+    additionalInfo?: string,
+    clerkToken?: string | null,
+  ): Promise<void> {
     try {
-      const token = await AsyncStorage.getItem('@session_token');
+      const token = await resolveBearerToken(clerkToken);
 
       const response = await fetch(`${API_URL}/reports/comment/${commentId}`, {
         method: 'POST',
@@ -59,11 +74,16 @@ export class ReportService {
   }
 
   /**
-   * Report a user
+   * Report a user (supports Clerk JWT directly)
    */
-  static async reportUser(userId: string, reason: string, additionalInfo?: string): Promise<void> {
+  static async reportUser(
+    userId: string,
+    reason: string,
+    additionalInfo?: string,
+    clerkToken?: string | null,
+  ): Promise<void> {
     try {
-      const token = await AsyncStorage.getItem('@session_token');
+      const token = await resolveBearerToken(clerkToken);
 
       const response = await fetch(`${API_URL}/users/report/${userId}`, {
         method: 'POST',

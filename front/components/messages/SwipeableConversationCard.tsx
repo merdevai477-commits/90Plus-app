@@ -21,13 +21,20 @@ import {
 import { ChatAvatar } from './ChatAvatar';
 import { ChatUserBadges } from './ChatUserBadges';
 import { useMessagesTheme } from './messagesTheme';
-import { formatChatTime, type MockConversation } from './mockMessagesStore';
+import type { DmConversationDTO } from '../../services/messagesApi';
+import {
+  formatIsoChatTime,
+  getInitials,
+  getPeerParticipant,
+  isConversationBlocked,
+} from '../../stores/useMessagesStore';
 
 const ACTIONS_WIDTH = 174;
 const SNAP_THRESHOLD = 64;
 
 interface SwipeableConversationCardProps {
-  item: MockConversation;
+  item: DmConversationDTO;
+  currentUserId: string | null;
   index: number;
   isAr: boolean;
   isSelected: boolean;
@@ -35,8 +42,8 @@ interface SwipeableConversationCardProps {
   isTyping: boolean;
   draftText: string;
   fonts: { regular: string; medium: string; semibold: string; bold: string };
-  onPress: (item: MockConversation) => void;
-  onLongPress: (item: MockConversation) => void;
+  onPress: (item: DmConversationDTO) => void;
+  onLongPress: (item: DmConversationDTO) => void;
   onMute: (id: string) => void;
   onArchive: (id: string) => void;
   onDelete: (id: string) => void;
@@ -44,6 +51,7 @@ interface SwipeableConversationCardProps {
 
 export const SwipeableConversationCard = memo(function SwipeableConversationCard({
   item,
+  currentUserId,
   index,
   isAr,
   isSelected,
@@ -98,14 +106,21 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
 
   const bgColor = isSelected ? colors.cardSelected : colors.card;
   const borderColor = isSelected ? colors.cardSelected : colors.cardBorder;
-  const lastMsgObj = item.messages[item.messages.length - 1];
-  const hasDraft = Boolean(draftText.trim()) && !item.blocked;
+  const peer = getPeerParticipant(item, currentUserId);
+  const blocked = isConversationBlocked(item);
+  const muted = item.myState.muted;
+  const lastMsgObj = item.lastMessage;
+  const hasDraft = Boolean(draftText.trim()) && !blocked;
+  const isLastFromMe = Boolean(currentUserId && lastMsgObj?.senderId === currentUserId);
   const showReadTick =
     !isTyping &&
     !hasDraft &&
-    !item.blocked &&
-    lastMsgObj?.sender === 'me' &&
-    !lastMsgObj.deleted;
+    !blocked &&
+    isLastFromMe &&
+    !lastMsgObj?.deleted;
+  const lastSeq = lastMsgObj?.seq ?? 0;
+  const isLastRead = lastSeq > 0 && peer.readUpToSeq >= lastSeq;
+  const isLastDelivered = lastSeq > 0 && peer.deliveredUpToSeq >= lastSeq;
 
   return (
     <Animated.View
@@ -178,11 +193,11 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
             ]}
           >
             <ChatAvatar
-              uri={item.user.avatar}
-              initials={item.user.initials}
+              uri={peer.avatar}
+              initials={getInitials(peer.displayName)}
               size={50}
               selected={isSelected}
-              isOnline={item.user.isOnline && !item.blocked}
+              isOnline={peer.isOnline && !blocked}
               ringColor={bgColor}
               fontFamily={fonts.bold}
             />
@@ -199,10 +214,10 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                   ]}
                   numberOfLines={1}
                 >
-                  {item.user.name}
+                  {peer.displayName}
                 </Text>
                 <ChatUserBadges
-                  user={item.user}
+                  user={peer}
                   isAr={isAr}
                   size={15}
                   onSelectedCard={isSelected}
@@ -216,18 +231,24 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                     },
                   ]}
                 >
-                  {formatChatTime(item.lastTime, isAr)}
+                  {formatIsoChatTime(item.lastMessageAt || item.createdAt, isAr)}
                 </Text>
               </View>
 
               {/* Live Subtitle: Typing / Draft / Last Message + Read Receipt */}
               <View style={[styles.subtitleRow, { flexDirection: rowDir }]}>
                 {showReadTick ? (
-                  lastMsgObj.status === 'read' ? (
+                  isLastRead ? (
                     <CheckCheck
                       size={14}
                       color={isSelected ? '#FFFFFF' : colors.readReceiptCard}
                       strokeWidth={2.3}
+                    />
+                  ) : isLastDelivered ? (
+                    <CheckCheck
+                      size={14}
+                      color={isSelected ? 'rgba(255,255,255,0.82)' : colors.subtle}
+                      strokeWidth={2}
                     />
                   ) : (
                     <Check
@@ -237,7 +258,7 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                   )
                 ) : null}
 
-                {isTyping && !item.blocked ? (
+                {isTyping && !blocked ? (
                   <Text
                     style={[
                       styles.lastMsg,
@@ -289,7 +310,7 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                     ]}
                     numberOfLines={1}
                   >
-                    {item.blocked
+                    {blocked
                       ? isAr
                         ? 'تم حظر هذا المستخدم'
                         : 'User blocked'
@@ -297,26 +318,26 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                         ? isAr
                           ? 'تم حذف الرسالة'
                           : 'Message deleted'
-                        : item.lastMessage || (isAr ? 'ابدأ المحادثة الآن...' : 'Start chatting...')}
+                        : lastMsgObj?.text || (isAr ? 'ابدأ المحادثة الآن...' : 'Start chatting...')}
                   </Text>
                 )}
               </View>
             </View>
 
             <View style={[styles.cardTrailing, { flexDirection: rowDir }]}>
-              {item.muted ? (
+              {muted ? (
                 <BellOff
                   size={16}
                   color={isSelected ? 'rgba(255,255,255,0.85)' : colors.primary}
                 />
               ) : null}
-              {item.blocked ? (
+              {blocked ? (
                 <ShieldBan
                   size={16}
                   color={isSelected ? '#FFFFFF' : colors.danger}
                 />
               ) : null}
-              {item.unreadCount > 0 && !item.blocked ? (
+              {item.unreadCount > 0 && !blocked ? (
                 <View
                   style={[
                     styles.unreadBadge,

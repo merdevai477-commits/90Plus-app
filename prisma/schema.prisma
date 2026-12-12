@@ -91,6 +91,7 @@ model User {
   createdAt                     DateTime                  @default(now())
   updatedAt                     DateTime                  @updatedAt
   lastActiveAt                  DateTime?
+  dmLastSeenAt                  DateTime?
   streakFreezes                 Int                       @default(0)
   groupExitCount                Int                       @default(0)
   groupBannedUntil              DateTime?
@@ -179,6 +180,9 @@ model User {
   communityMedia                CommunityMedia[]
   communityPostPollVotes        CommunityPostPollVote[]
   eliteBadgeAwards              EliteBadgeAward[]
+  dmParticipants                DmParticipant[]
+  dmMessagesSent                DmMessage[]               @relation("DmMessagesSent")
+  dmReactions                   DmReaction[]
 
   @@index([email])
   @@index([username])
@@ -959,6 +963,7 @@ model Report {
   reportedCommunityCommentId String?
   reportedCommunityPost      CommunityPost?    @relation(fields: [reportedCommunityPostId], references: [id], onDelete: Cascade)
   reportedCommunityComment   CommunityComment? @relation(fields: [reportedCommunityCommentId], references: [id], onDelete: Cascade)
+  dmReportEvidence           DmReportEvidence?
 
   @@index([reporterId])
   @@index([status])
@@ -2534,6 +2539,7 @@ model NotificationPreferences {
   videoProcessed    Boolean  @default(true)
   leaderboard       Boolean  @default(true)
   aiCoach           Boolean  @default(false)
+  dmMessage         Boolean  @default(true)
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("notification_preferences")
@@ -3873,4 +3879,132 @@ model EliteBadgeAwardLog {
   @@index([awardId])
   @@index([createdAt])
   @@map("elite_badge_award_logs")
+}
+
+// ─── 1:1 Direct Messages (group-ready additive schema) ───────────────────
+
+enum DmConversationType {
+  DIRECT
+  GROUP
+}
+
+enum DmParticipantRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum DmMessageKind {
+  TEXT
+  SYSTEM
+}
+
+model DmConversation {
+  id            String             @id @default(uuid())
+  type          DmConversationType @default(DIRECT)
+  /// Canonical sorted "<lowUserId>:<highUserId>" for DIRECT only; NULL for GROUP.
+  directKey     String?            @unique
+  /// Reserved for future GROUP chats (unused in v1).
+  title         String?
+  /// Reserved for future GROUP chats (unused in v1).
+  avatar        String?
+  lastSeq       Int                @default(0)
+  lastMessageAt DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  participants  DmParticipant[]
+  messages      DmMessage[]
+
+  @@index([lastMessageAt(sort: Desc), id(sort: Desc)])
+  @@index([updatedAt(sort: Desc)])
+  @@map("dm_conversations")
+}
+
+model DmParticipant {
+  id               String            @id @default(uuid())
+  conversationId   String
+  /// Nullable with SetNull so hard-deleting a user preserves peer's conversation history.
+  userId           String?
+  role             DmParticipantRole @default(MEMBER)
+  joinedAtSeq      Int               @default(1)
+  leftAtSeq        Int?
+  clearedAtSeq     Int               @default(0)
+  deliveredUpToSeq Int               @default(0)
+  readUpToSeq      Int               @default(0)
+  muted            Boolean           @default(false)
+  archived         Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  conversation     DmConversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user             User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([conversationId, userId])
+  @@index([userId, archived, leftAtSeq])
+  @@index([userId, updatedAt])
+  @@index([conversationId, leftAtSeq])
+  @@map("dm_participants")
+}
+
+model DmMessage {
+  id               String             @id @default(uuid())
+  conversationId   String
+  /// Nullable with SetNull so hard-deleted senders display as "[Deleted User]".
+  senderId         String?
+  clientMessageId  String
+  seq              Int
+  kind             DmMessageKind      @default(TEXT)
+  text             String
+  replyToMessageId String?
+  editedAt         DateTime?
+  deletedAt        DateTime?
+  deletedById      String?
+  /// Timestamp when soft-deleted message body was scrubbed after the 30-day review window.
+  purgedAt         DateTime?
+  createdAt        DateTime           @default(now())
+
+  conversation     DmConversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender           User?              @relation("DmMessagesSent", fields: [senderId], references: [id], onDelete: SetNull)
+  replyTo          DmMessage?         @relation("DmMessageReply", fields: [replyToMessageId], references: [id], onDelete: SetNull)
+  replies          DmMessage[]        @relation("DmMessageReply")
+  reactions        DmReaction[]
+  reportEvidences  DmReportEvidence[] @relation("DmReportedMessage")
+
+  @@unique([conversationId, seq])
+  @@unique([senderId, clientMessageId])
+  @@index([conversationId, seq(sort: Desc)])
+  @@index([deletedAt, purgedAt])
+  @@map("dm_messages")
+}
+
+model DmReaction {
+  id        String    @id @default(uuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime  @default(now())
+
+  message   DmMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+  @@map("dm_reactions")
+}
+
+model DmReportEvidence {
+  id                String     @id @default(uuid())
+  reportId          String     @unique
+  conversationId    String
+  reportedMessageId String?
+  /// Immutable JSON array of up to 11 messages (5 before + reported + 5 after) captured at report time.
+  snapshot          Json
+  createdAt         DateTime   @default(now())
+
+  report            Report     @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reportedMessage   DmMessage? @relation("DmReportedMessage", fields: [reportedMessageId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId])
+  @@map("dm_report_evidences")
 }

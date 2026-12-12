@@ -397,19 +397,26 @@ function RootLayoutNav() {
 
 import { Image } from "expo-image";
 import { CLUBS } from "../data/clubs";
+import { useMessagesStore } from '../stores/useMessagesStore';
 import { BRANDS } from "../data/brands";
 import { TamaguiProvider } from 'tamagui';
 import config from '../tamagui.config';
 
 function WebSocketInitializer({ children }: { children: React.ReactNode }) {
-  const { isSignedIn, isLoaded, userId: clerkUserId } = useAuth();
+  const { isSignedIn, isLoaded, userId: clerkUserId, getToken } = useAuth();
   const { user } = useUser();
   const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!isLoaded) return;
 
+    if (!isSignedIn) {
+      useMessagesStore.getState().reset();
+      return;
+    }
+
     if (isSignedIn && user?.id) {
+      void useMessagesStore.getState().initSession(getToken);
       let unsubscribers: (() => void)[] = [];
       let wsClient: any = null;
 
@@ -456,9 +463,10 @@ function WebSocketInitializer({ children }: { children: React.ReactNode }) {
           wsClient.disconnect();
           logger.info('[WebSocketInitializer] WebSocket disconnected');
         }
+        useMessagesStore.getState().disconnectSession();
       };
     }
-  }, [isSignedIn, isLoaded, user?.id, clerkUserId, queryClient]);
+  }, [isSignedIn, isLoaded, user?.id, clerkUserId, getToken, queryClient]);
 
   return <>{children}</>;
 }

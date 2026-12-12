@@ -9,6 +9,7 @@ import { logger } from '../utils/logger';
 import { followCountsFromPrisma } from '../utils/follow-count.utils';
 import { ErrorCode, sendError } from '../constants/errors';
 import { markCommunitySafetyFlag } from '../services/community-safety-flag';
+import { BlockServiceError, blockUser, unblockUser } from '../services/block.service';
 
 const router = Router();
 
@@ -169,49 +170,30 @@ router.post('/block/:userId', requireAuth, async (req: Request, res: Response): 
             return;
         }
 
-        // Check if target user exists
-        const targetUser = await prisma.user.findUnique({
-            where: { id: targetUserId },
-            select: { id: true },
-        });
-
-        if (!targetUser) {
-            sendError(req, res, ErrorCode.NOT_FOUND, 'Target user not found');
-            return;
-        }
-
-        // Use raw query for block (until migration is run)
         try {
-            await prisma.$executeRaw`
-                INSERT INTO blocks (id, "blockerId", "blockedId", "createdAt")
-                VALUES (gen_random_uuid(), ${currentUser.id}, ${targetUserId}, NOW())
-                ON CONFLICT ("blockerId", "blockedId") DO NOTHING
-            `;
-        } catch (dbError: any) {
-            // If table doesn't exist yet, return a friendly message
-            if (dbError.code === '42P01') {
-                sendError(
-                    req, res, ErrorCode.DATABASE,
-                    'Block feature is not available yet. Please run database migration.',
-                    { code: 'BLOCK_TABLE_MISSING' },
-                    503,
-                );
-                return;
+            await blockUser(currentUser.id, targetUserId);
+        } catch (err: any) {
+            if (err instanceof BlockServiceError) {
+                if (err.code === 'NOT_FOUND') {
+                    sendError(req, res, ErrorCode.NOT_FOUND, err.message);
+                    return;
+                }
+                if (err.code === 'VALIDATION') {
+                    sendError(req, res, ErrorCode.VALIDATION, err.message);
+                    return;
+                }
+                if (err.code === 'BLOCK_TABLE_MISSING') {
+                    sendError(
+                        req, res, ErrorCode.DATABASE,
+                        err.message,
+                        { code: 'BLOCK_TABLE_MISSING' },
+                        503,
+                    );
+                    return;
+                }
             }
-            throw dbError;
+            throw err;
         }
-
-        // Remove any follow relationships
-        await prisma.follow.deleteMany({
-            where: {
-                OR: [
-                    { followerId: currentUser.id, followingId: targetUserId },
-                    { followerId: targetUserId, followingId: currentUser.id },
-                ],
-            },
-        });
-
-        logger.info(`User ${currentUser.id} blocked user ${targetUserId}`);
 
         res.json({
             status: 'SUCCESS',
@@ -249,23 +231,19 @@ router.delete('/block/:userId', requireAuth, async (req: Request, res: Response)
             return;
         }
 
-        // Use raw query for unblock (until migration is run)
         try {
-            await prisma.$executeRaw`
-                DELETE FROM blocks 
-                WHERE "blockerId" = ${currentUser.id} AND "blockedId" = ${targetUserId}
-            `;
-        } catch (dbError: any) {
-            if (dbError.code === '42P01') {
+            await unblockUser(currentUser.id, targetUserId);
+        } catch (err: any) {
+            if (err instanceof BlockServiceError && err.code === 'BLOCK_TABLE_MISSING') {
                 sendError(
                     req, res, ErrorCode.DATABASE,
-                    'Block feature is not available yet. Please run database migration.',
+                    err.message,
                     { code: 'BLOCK_TABLE_MISSING' },
                     503,
                 );
                 return;
             }
-            throw dbError;
+            throw err;
         }
 
         res.json({

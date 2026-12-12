@@ -60,7 +60,8 @@ import { CoinsInfoModal } from '../../components/common/CoinsInfoModal';
 import { LevelInfoModal } from '../../components/common/LevelInfoModal';
 import { StreakInfoModal } from '../../components/common/StreakInfoModal';
 import { usePublicUserPredictions } from '../../hooks/usePublicUserPredictions';
-import { useMockMessagesStore } from '../../components/messages/mockMessagesStore';
+import { useMessagesStore } from '../../stores/useMessagesStore';
+import { DmApiError } from '../../services/messagesApi';
 import { ProfileErrorBoundary } from '../../components/common/ProfileErrorBoundary';
 import { logger } from '../../utils/logger';
 import {
@@ -469,30 +470,27 @@ function UserProfileScreen() {
     } catch { /* cancelled */ }
   };
 
-  const handleOpenChat = () => {
-    if (!user) return;
-    const displayName = (user.displayName || user.username || 'User').trim();
-    const parts = displayName.split(/\s+/).filter(Boolean);
-    const initials =
-      parts.length >= 2
-        ? `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase()
-        : displayName.slice(0, 2).toUpperCase();
-    const conversationId = useMockMessagesStore.getState().startOrOpenConversation({
-      id: `u-${user.id || user.username}`,
-      name: displayName,
-      initials,
-      avatar: user.avatar ?? null,
-      isOnline: true,
-      statusTextAr: 'متصل الآن',
-      statusTextEn: 'Online now',
-      verified: Boolean(user.isVerified),
-      isDeveloper: Boolean(user.isDeveloper),
-      favoriteTeamAr: user.favoriteTeam ?? undefined,
-      favoriteTeamEn: user.favoriteTeam ?? undefined,
-      bioAr: user.bio ?? undefined,
-      bioEn: user.bio ?? undefined,
-    });
-    router.push({ pathname: '/messages/[id]', params: { id: conversationId } });
+  const handleOpenChat = async () => {
+    if (!user?.id) return;
+    try {
+      await useMessagesStore.getState().initSession(getToken);
+      const conversationId = await useMessagesStore.getState().openOrCreateConversation(user.id);
+      router.push({ pathname: '/messages/[id]', params: { id: conversationId } });
+    } catch (err: unknown) {
+      const msg =
+        err instanceof DmApiError && err.code === 'DM_BLOCKED'
+          ? language === 'ar'
+            ? 'لا يمكن مراسلة هذا المستخدم'
+            : 'Cannot message this user'
+          : err instanceof DmApiError && err.code === 'DM_AGE_TIER_MISMATCH'
+            ? language === 'ar'
+              ? 'المراسلة غير متاحة بين الفئات العمرية المختلفة'
+              : 'Messaging is restricted between different age tiers'
+            : language === 'ar'
+              ? 'تعذر فتح المحادثة'
+              : 'Failed to open chat';
+      toast.showError('', msg);
+    }
   };
 
   const handleVideoPress = (video: UserReel) => {

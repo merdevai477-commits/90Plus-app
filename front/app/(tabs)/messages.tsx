@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   StatusBar,
@@ -9,7 +10,8 @@ import {
   View,
 } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useAuth } from '@clerk/clerk-expo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import {
@@ -27,43 +29,103 @@ import {
 import { ChatAvatar } from '../../components/messages/ChatAvatar';
 import { ChatUserBadges } from '../../components/messages/ChatUserBadges';
 import { useMessagesTheme } from '../../components/messages/messagesTheme';
-import {
-  MOCK_SUGGESTED_USERS,
-  useMockMessagesStore,
-  type MockChatUser,
-  type MockConversation,
-} from '../../components/messages/mockMessagesStore';
 import { ReportChatModal } from '../../components/messages/ReportChatModal';
 import { SwipeableConversationCard } from '../../components/messages/SwipeableConversationCard';
 import { TAB_BAR_HEIGHT } from '../../components/navigation/liquidGlassTabBar.constants';
+import {
+  DmApiError,
+  MessagesApi,
+  type ClerkSearchUserDTO,
+  type DmConversationDTO,
+  type DmInboxFilter,
+  type DmReportReasonKey,
+} from '../../services/messagesApi';
 import { toastManager } from '../../services/toastManager';
 import { useTranslation } from '../../src/i18n';
+import {
+  getInitials,
+  getPeerParticipant,
+  isConversationBlocked,
+  useMessagesStore,
+} from '../../stores/useMessagesStore';
 import { getAppFont } from '../../utils/fontSetup';
 
-type FilterKind = 'all' | 'unread' | 'archived' | 'blocked';
+type FilterKind = DmInboxFilter;
 
 export default function MessagesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const { language } = useTranslation();
   const isAr = language === 'ar';
   const { colors, isDark } = useMessagesTheme();
 
-  const conversations = useMockMessagesStore((s) => s.conversations);
-  const typingByConversation = useMockMessagesStore((s) => s.typingByConversation);
-  const draftsByConversation = useMockMessagesStore((s) => s.draftsByConversation);
-  const toggleMute = useMockMessagesStore((s) => s.toggleMute);
-  const toggleArchive = useMockMessagesStore((s) => s.toggleArchive);
-  const toggleBlock = useMockMessagesStore((s) => s.toggleBlock);
-  const deleteConversation = useMockMessagesStore((s) => s.deleteConversation);
-  const startOrOpenConversation = useMockMessagesStore((s) => s.startOrOpenConversation);
-  const markRead = useMockMessagesStore((s) => s.markRead);
+  const currentUserId = useMessagesStore((s) => s.currentUserId);
+  const conversations = useMessagesStore((s) => s.conversations);
+  const inboxCounts = useMessagesStore((s) => s.inboxCounts);
+  const loadingInbox = useMessagesStore((s) => s.loadingInbox);
+  const typingByConversation = useMessagesStore((s) => s.typingByConversation);
+  const draftsByConversation = useMessagesStore((s) => s.draftsByConversation);
+  const initSession = useMessagesStore((s) => s.initSession);
+  const loadInbox = useMessagesStore((s) => s.loadInbox);
+  const loadMoreInbox = useMessagesStore((s) => s.loadMoreInbox);
+  const refreshInboxPresence = useMessagesStore((s) => s.refreshInboxPresence);
+  const toggleMute = useMessagesStore((s) => s.toggleMute);
+  const toggleArchive = useMessagesStore((s) => s.toggleArchive);
+  const toggleBlock = useMessagesStore((s) => s.toggleBlock);
+  const deleteConversation = useMessagesStore((s) => s.deleteConversation);
+  const openOrCreateConversation = useMessagesStore((s) => s.openOrCreateConversation);
+  const reportConversationAction = useMessagesStore((s) => s.reportConversation);
+  const markRead = useMessagesStore((s) => s.markRead);
 
   const [query, setQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<ClerkSearchUserDTO[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
   const [filter, setFilter] = useState<FilterKind>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isLoaded || !isSignedIn) return;
+      void initSession(getToken).then(() => {
+        void loadInbox(filter).then(() => {
+          void refreshInboxPresence();
+        });
+      });
+    }, [filter, getToken, initSession, isLoaded, isSignedIn, loadInbox, refreshInboxPresence]),
+  );
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!isSignedIn || trimmed.length < 2) {
+      setSearchResults([]);
+      setSearchingUsers(false);
+      return;
+    }
+    let cancelled = false;
+    setSearchingUsers(true);
+    const timer = setTimeout(() => {
+      void MessagesApi.searchUsers(getToken, trimmed, 10)
+        .then((users) => {
+          if (!cancelled) {
+            setSearchResults(users.filter((u) => u.id !== currentUserId));
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSearchResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearchingUsers(false);
+        });
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [currentUserId, getToken, isSignedIn, query]);
 
   const fonts = useMemo(
     () => ({
@@ -75,53 +137,65 @@ export default function MessagesScreen() {
     [language],
   );
 
-  const archivedCount = useMemo(
-    () => conversations.filter((c) => c.archived && !c.blocked).length,
-    [conversations],
-  );
-
-  const blockedCount = useMemo(
-    () => conversations.filter((c) => c.blocked).length,
-    [conversations],
-  );
+  const archivedCount = inboxCounts.archivedConversations;
+  const blockedCount = inboxCounts.blockedConversations;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return conversations.filter((c) => {
+      const blocked = isConversationBlocked(c);
+      const archived = c.myState.archived;
       if (filter === 'blocked') {
-        if (!c.blocked) return false;
+        if (!blocked) return false;
       } else if (filter === 'archived') {
-        if (!c.archived || c.blocked) return false;
+        if (!archived || blocked) return false;
       } else if (filter === 'unread') {
-        if (c.archived || c.blocked || c.unreadCount === 0) return false;
+        if (archived || blocked || c.unreadCount === 0) return false;
       } else {
-        if (c.archived || c.blocked) return false;
+        if (archived || blocked) return false;
       }
       if (!q) return true;
+      const peer = getPeerParticipant(c, currentUserId);
       return (
-        c.user.name.toLowerCase().includes(q) ||
-        c.lastMessage.toLowerCase().includes(q)
+        peer.displayName.toLowerCase().includes(q) ||
+        peer.username.toLowerCase().includes(q) ||
+        (c.lastMessage?.text ?? '').toLowerCase().includes(q)
       );
     });
-  }, [conversations, filter, query]);
+  }, [conversations, currentUserId, filter, query]);
 
   const matchedNewUsers = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    const shownUserIds = new Set(filtered.map((c) => c.user.id));
-    return MOCK_SUGGESTED_USERS.filter(
-      (u) => !shownUserIds.has(u.id) && u.name.toLowerCase().includes(q),
+    if (query.trim().length < 2) return [];
+    const shownUserIds = new Set(
+      filtered.map((c) => getPeerParticipant(c, currentUserId).userId).filter(Boolean),
     );
-  }, [filtered, query]);
+    return searchResults.filter((u) => !shownUserIds.has(u.id));
+  }, [currentUserId, filtered, query, searchResults]);
 
   const handleStartUserChat = useCallback(
-    (user: MockChatUser) => {
+    async (user: ClerkSearchUserDTO) => {
       setSelectedId(null);
-      setQuery('');
-      const conversationId = startOrOpenConversation(user);
-      router.push({ pathname: '/messages/[id]', params: { id: conversationId } });
+      try {
+        const conversationId = await openOrCreateConversation(user.id);
+        setQuery('');
+        router.push({ pathname: '/messages/[id]', params: { id: conversationId } });
+      } catch (err: unknown) {
+        const msg =
+          err instanceof DmApiError && err.code === 'DM_BLOCKED'
+            ? isAr
+              ? 'لا يمكن مراسلة هذا المستخدم'
+              : 'Cannot message this user'
+            : err instanceof DmApiError && err.code === 'DM_AGE_TIER_MISMATCH'
+              ? isAr
+                ? 'المراسلة غير متاحة بين الفئات العمرية المختلفة'
+                : 'Messaging is restricted between different age tiers'
+              : isAr
+                ? 'تعذر فتح المحادثة'
+                : 'Failed to start conversation';
+        toastManager.showError(isAr ? 'خطأ' : 'Error', msg);
+      }
     },
-    [router, startOrOpenConversation],
+    [isAr, openOrCreateConversation, router],
   );
 
   const selectedConversation = useMemo(
@@ -137,18 +211,18 @@ export default function MessagesScreen() {
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
 
   const handleCardPress = useCallback(
-    (item: MockConversation) => {
+    (item: DmConversationDTO) => {
       if (selectedId) {
         setSelectedId((prev) => (prev === item.id ? null : item.id));
         return;
       }
-      markRead(item.id);
+      void markRead(item.id, item.lastSeq);
       router.push({ pathname: '/messages/[id]', params: { id: item.id } });
     },
     [markRead, router, selectedId],
   );
 
-  const handleCardLongPress = useCallback((item: MockConversation) => {
+  const handleCardLongPress = useCallback((item: DmConversationDTO) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setSelectedId((prev) => (prev === item.id ? null : item.id));
   }, []);
@@ -156,51 +230,60 @@ export default function MessagesScreen() {
   const handleMuteSelected = useCallback(() => {
     if (!selectedId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    toggleMute(selectedId);
+    void toggleMute(selectedId).catch(() =>
+      toastManager.showError(isAr ? 'خطأ' : 'Error', isAr ? 'فشل تحديث الكتم' : 'Failed to update mute'),
+    );
     setSelectedId(null);
-  }, [selectedId, toggleMute]);
+  }, [isAr, selectedId, toggleMute]);
 
   const handleArchiveSelected = useCallback(() => {
     const targetId = deleteTargetId ?? selectedId;
     if (!targetId) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    toggleArchive(targetId);
+    void toggleArchive(targetId).catch(() =>
+      toastManager.showError(isAr ? 'خطأ' : 'Error', isAr ? 'فشل الأرشفة' : 'Failed to update archive'),
+    );
     setSelectedId(null);
     setDeleteTargetId(null);
-  }, [deleteTargetId, selectedId, toggleArchive]);
+  }, [deleteTargetId, isAr, selectedId, toggleArchive]);
 
   const handleBlockSelected = useCallback(() => {
     if (!selectedId) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    toggleBlock(selectedId);
+    void toggleBlock(selectedId).catch(() =>
+      toastManager.showError(isAr ? 'خطأ' : 'Error', isAr ? 'فشل تحديث الحظر' : 'Failed to update block'),
+    );
     setSelectedId(null);
-  }, [selectedId, toggleBlock]);
+  }, [isAr, selectedId, toggleBlock]);
 
   const handleConfirmDelete = useCallback(() => {
     const targetId = deleteTargetId ?? selectedId;
     if (!targetId) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    deleteConversation(targetId);
+    void deleteConversation(targetId).catch(() =>
+      toastManager.showError(isAr ? 'خطأ' : 'Error', isAr ? 'فشل حذف المحادثة' : 'Failed to delete conversation'),
+    );
     setSelectedId(null);
     setDeleteTargetId(null);
-  }, [deleteConversation, deleteTargetId, selectedId]);
+  }, [deleteConversation, deleteTargetId, isAr, selectedId]);
 
   const filterChips = useMemo(() => {
     const base: { key: FilterKind; label: string; count?: number }[] = [
       { key: 'all', label: isAr ? 'الكل' : 'All' },
-      { key: 'unread', label: isAr ? 'غير مقروءة' : 'Unread' },
+      { key: 'unread', label: isAr ? 'غير مقروءة' : 'Unread', count: inboxCounts.unreadConversations },
       { key: 'archived', label: isAr ? 'المؤرشفة' : 'Archived', count: archivedCount },
     ];
     if (blockedCount > 0) {
       base.push({ key: 'blocked', label: isAr ? 'المحظورين' : 'Blocked', count: blockedCount });
     }
     return base;
-  }, [archivedCount, blockedCount, isAr]);
+  }, [archivedCount, blockedCount, inboxCounts.unreadConversations, isAr]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: MockConversation; index: number }) => (
+    ({ item, index }: { item: DmConversationDTO; index: number }) => (
       <SwipeableConversationCard
         item={item}
+        currentUserId={currentUserId}
         index={index}
         isAr={isAr}
         isSelected={item.id === selectedId}
@@ -210,12 +293,17 @@ export default function MessagesScreen() {
         fonts={fonts}
         onPress={handleCardPress}
         onLongPress={handleCardLongPress}
-        onMute={toggleMute}
-        onArchive={toggleArchive}
+        onMute={(id) => {
+          void toggleMute(id);
+        }}
+        onArchive={(id) => {
+          void toggleArchive(id);
+        }}
         onDelete={(id) => setDeleteTargetId(id)}
       />
     ),
     [
+      currentUserId,
       draftsByConversation,
       fonts,
       handleCardLongPress,
@@ -275,7 +363,7 @@ export default function MessagesScreen() {
                 onPress={handleBlockSelected}
                 style={[styles.circleAction, { backgroundColor: colors.dangerSoftBg }]}
                 accessibilityLabel={
-                  selectedConversation.blocked
+                  isConversationBlocked(selectedConversation)
                     ? isAr
                       ? 'إلغاء الحظر'
                       : 'Unblock'
@@ -404,6 +492,10 @@ export default function MessagesScreen() {
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        onEndReached={() => {
+          void loadMoreInbox();
+        }}
+        onEndReachedThreshold={0.4}
         itemLayoutAnimation={LinearTransition.springify().damping(18).stiffness(220)}
         contentContainerStyle={{
           paddingHorizontal: 16,
@@ -413,7 +505,11 @@ export default function MessagesScreen() {
         }}
         showsVerticalScrollIndicator={false}
         ListFooterComponent={
-          matchedNewUsers.length > 0 ? (
+          searchingUsers ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : matchedNewUsers.length > 0 ? (
             <View style={styles.searchUsersSection}>
               <Text
                 style={[
@@ -427,46 +523,53 @@ export default function MessagesScreen() {
               >
                 {isAr ? 'بدء محادثة جديدة' : 'Start a new chat'}
               </Text>
-              {matchedNewUsers.map((user) => (
-                <Pressable
-                  key={user.id}
-                  onPress={() => handleStartUserChat(user)}
-                  style={[
-                    styles.userResultCard,
-                    {
-                      flexDirection: rowDir,
-                      backgroundColor: colors.card,
-                      borderColor: colors.cardBorder,
-                    },
-                    !isDark && styles.cardShadowLight,
-                  ]}
-                >
-                  <ChatAvatar
-                    uri={user.avatar}
-                    initials={user.initials}
-                    size={46}
-                    isOnline={user.isOnline}
-                    ringColor={colors.card}
-                    fontFamily={fonts.bold}
-                  />
-                  <View style={[styles.userResultMeta, { alignItems: isAr ? 'flex-end' : 'flex-start' }]}>
-                    <View style={[styles.userResultNameRow, { flexDirection: rowDir }]}>
-                      <Text style={[styles.userResultName, { fontFamily: fonts.bold, color: colors.ink }]}>
-                        {user.name}
+              {matchedNewUsers.map((user) => {
+                const displayName = (user.displayName || user.username || 'User').trim();
+                return (
+                  <Pressable
+                    key={user.id}
+                    onPress={() => void handleStartUserChat(user)}
+                    style={[
+                      styles.userResultCard,
+                      {
+                        flexDirection: rowDir,
+                        backgroundColor: colors.card,
+                        borderColor: colors.cardBorder,
+                      },
+                      !isDark && styles.cardShadowLight,
+                    ]}
+                  >
+                    <ChatAvatar
+                      uri={user.avatar}
+                      initials={getInitials(displayName)}
+                      size={46}
+                      isOnline={false}
+                      ringColor={colors.card}
+                      fontFamily={fonts.bold}
+                    />
+                    <View style={[styles.userResultMeta, { alignItems: isAr ? 'flex-end' : 'flex-start' }]}>
+                      <View style={[styles.userResultNameRow, { flexDirection: rowDir }]}>
+                        <Text style={[styles.userResultName, { fontFamily: fonts.bold, color: colors.ink }]}>
+                          {displayName}
+                        </Text>
+                        <ChatUserBadges user={user} isAr={isAr} size={15} />
+                      </View>
+                      <Text style={[styles.userResultStatus, { fontFamily: fonts.regular, color: colors.muted }]}>
+                        @{user.username}
                       </Text>
-                      <ChatUserBadges user={user} isAr={isAr} size={15} />
                     </View>
-                    <Text style={[styles.userResultStatus, { fontFamily: fonts.regular, color: colors.muted }]}>
-                      {isAr ? user.statusTextAr : user.statusTextEn}
-                    </Text>
-                  </View>
-                </Pressable>
-              ))}
+                  </Pressable>
+                );
+              })}
             </View>
           ) : null
         }
         ListEmptyComponent={
-          matchedNewUsers.length > 0 ? null : (
+          loadingInbox ? (
+            <View style={styles.empty}>
+              <ActivityIndicator color={colors.primary} />
+            </View>
+          ) : matchedNewUsers.length > 0 ? null : (
             <View style={styles.empty}>
               <Text style={[styles.emptyText, { fontFamily: fonts.medium, color: colors.muted }]}>
                 {filter === 'blocked'
@@ -544,22 +647,31 @@ export default function MessagesScreen() {
       {reportConversation ? (
         <ReportChatModal
           visible={Boolean(reportConversation)}
-          userName={reportConversation.user.name}
-          isAlreadyBlocked={reportConversation.blocked}
+          userName={getPeerParticipant(reportConversation, currentUserId).displayName}
+          isAlreadyBlocked={isConversationBlocked(reportConversation)}
           isAr={isAr}
           fonts={fonts}
           onClose={() => setReportTargetId(null)}
-          onSubmit={(_reasonKey, alsoBlock) => {
+          onSubmit={(reasonKey, alsoBlock) => {
             const targetId = reportConversation.id;
-            const wasBlocked = reportConversation.blocked;
             setReportTargetId(null);
-            if (alsoBlock && !wasBlocked) {
-              toggleBlock(targetId);
-            }
-            toastManager.showSuccess(
-              isAr ? 'تم إرسال البلاغ' : 'Report submitted',
-              isAr ? 'شكراً لمساعدتنا في الحفاظ على أمان المجتمع' : 'Thanks for keeping the community safe',
-            );
+            void reportConversationAction(
+              targetId,
+              reasonKey as DmReportReasonKey,
+              alsoBlock,
+            )
+              .then(() => {
+                toastManager.showSuccess(
+                  isAr ? 'تم إرسال البلاغ' : 'Report submitted',
+                  isAr ? 'شكراً لمساعدتنا في الحفاظ على أمان المجتمع' : 'Thanks for keeping the community safe',
+                );
+              })
+              .catch(() => {
+                toastManager.showError(
+                  isAr ? 'خطأ' : 'Error',
+                  isAr ? 'فشل إرسال البلاغ' : 'Failed to submit report',
+                );
+              });
           }}
         />
       ) : null}

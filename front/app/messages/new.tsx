@@ -1,5 +1,6 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   StatusBar,
@@ -9,29 +10,33 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useAuth } from '@clerk/clerk-expo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react-native';
 
 import { ChatAvatar } from '../../components/messages/ChatAvatar';
 import { ChatUserBadges } from '../../components/messages/ChatUserBadges';
 import { useMessagesTheme } from '../../components/messages/messagesTheme';
-import {
-  MOCK_SUGGESTED_USERS,
-  useMockMessagesStore,
-  type MockChatUser,
-} from '../../components/messages/mockMessagesStore';
+import { MessagesApi, type ClerkSearchUserDTO } from '../../services/messagesApi';
+import { toastManager } from '../../services/toastManager';
 import { useTranslation } from '../../src/i18n';
+import { getInitials, useMessagesStore } from '../../stores/useMessagesStore';
 import { getAppFont } from '../../utils/fontSetup';
 
 export default function NewMessageScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { getToken, isSignedIn } = useAuth();
   const { language } = useTranslation();
   const isAr = language === 'ar';
   const { colors, isDark } = useMessagesTheme();
-  const startOrOpenConversation = useMockMessagesStore((s) => s.startOrOpenConversation);
+  const currentUserId = useMessagesStore((s) => s.currentUserId);
+  const initSession = useMessagesStore((s) => s.initSession);
+  const openOrCreateConversation = useMessagesStore((s) => s.openOrCreateConversation);
 
   const [query, setQuery] = useState('');
+  const [users, setUsers] = useState<ClerkSearchUserDTO[]>([]);
+  const [searching, setSearching] = useState(false);
 
   const fonts = useMemo(
     () => ({
@@ -42,21 +47,55 @@ export default function NewMessageScreen() {
     [language],
   );
 
-  const users = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return MOCK_SUGGESTED_USERS;
-    return MOCK_SUGGESTED_USERS.filter((u) => u.name.toLowerCase().includes(q));
-  }, [query]);
+  useEffect(() => {
+    if (isSignedIn) {
+      void initSession(getToken);
+    }
+  }, [getToken, initSession, isSignedIn]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!isSignedIn || q.length < 2) {
+      setUsers([]);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      void MessagesApi.searchUsers(getToken, q, 15)
+        .then((list) => {
+          if (!cancelled) setUsers(list.filter((u) => u.id !== currentUserId));
+        })
+        .catch(() => {
+          if (!cancelled) setUsers([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [currentUserId, getToken, isSignedIn, query]);
 
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
 
   const handleSelectUser = useCallback(
-    (user: MockChatUser) => {
-      const conversationId = startOrOpenConversation(user);
-      router.replace({ pathname: '/messages/[id]', params: { id: conversationId } });
+    async (user: ClerkSearchUserDTO) => {
+      try {
+        const conversationId = await openOrCreateConversation(user.id);
+        router.replace({ pathname: '/messages/[id]', params: { id: conversationId } });
+      } catch {
+        toastManager.showError(
+          isAr ? 'خطأ' : 'Error',
+          isAr ? 'تعذر بدء المحادثة' : 'Failed to start conversation',
+        );
+      }
     },
-    [router, startOrOpenConversation],
+    [isAr, openOrCreateConversation, router],
   );
 
   return (
@@ -134,40 +173,48 @@ export default function NewMessageScreen() {
           gap: 12,
         }}
         showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <Pressable
-            onPress={() => handleSelectUser(item)}
-            style={[
-              styles.card,
-              {
-                flexDirection: rowDir,
-                backgroundColor: colors.card,
-                borderColor: colors.cardBorder,
-              },
-              !isDark && styles.shadowLight,
-            ]}
-          >
-            <ChatAvatar
-              uri={item.avatar}
-              initials={item.initials}
-              size={46}
-              isOnline={item.isOnline}
-              ringColor={colors.card}
-              fontFamily={fonts.bold}
-            />
-            <View style={[styles.meta, { alignItems: isAr ? 'flex-end' : 'flex-start' }]}>
-              <View style={[styles.nameRow, { flexDirection: rowDir }]}>
-                <Text style={[styles.name, { fontFamily: fonts.bold, color: colors.ink }]}>
-                  {item.name}
+        ListEmptyComponent={
+          searching ? (
+            <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
+          ) : null
+        }
+        renderItem={({ item }) => {
+          const displayName = (item.displayName || item.username || 'User').trim();
+          return (
+            <Pressable
+              onPress={() => void handleSelectUser(item)}
+              style={[
+                styles.card,
+                {
+                  flexDirection: rowDir,
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorder,
+                },
+                !isDark && styles.shadowLight,
+              ]}
+            >
+              <ChatAvatar
+                uri={item.avatar}
+                initials={getInitials(displayName)}
+                size={46}
+                isOnline={false}
+                ringColor={colors.card}
+                fontFamily={fonts.bold}
+              />
+              <View style={[styles.meta, { alignItems: isAr ? 'flex-end' : 'flex-start' }]}>
+                <View style={[styles.nameRow, { flexDirection: rowDir }]}>
+                  <Text style={[styles.name, { fontFamily: fonts.bold, color: colors.ink }]}>
+                    {displayName}
+                  </Text>
+                  <ChatUserBadges user={item} isAr={isAr} size={15} />
+                </View>
+                <Text style={[styles.status, { fontFamily: fonts.regular, color: colors.muted }]}>
+                  @{item.username}
                 </Text>
-                <ChatUserBadges user={item} isAr={isAr} size={15} />
               </View>
-              <Text style={[styles.status, { fontFamily: fonts.regular, color: colors.muted }]}>
-                {isAr ? item.statusTextAr : item.statusTextEn}
-              </Text>
-            </View>
-          </Pressable>
-        )}
+            </Pressable>
+          );
+        }}
       />
     </View>
   );

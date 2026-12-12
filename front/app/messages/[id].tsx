@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   Keyboard,
   Modal,
@@ -14,6 +15,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { useAuth } from '@clerk/clerk-expo';
 import * as Clipboard from 'expo-clipboard';
 import { BlurTargetView, BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
@@ -46,7 +48,6 @@ import {
   Smile,
   Trash2,
   Trophy,
-  WifiOff,
   X,
 } from 'lucide-react-native';
 
@@ -63,23 +64,36 @@ import {
   type BubbleAnchor,
 } from '../../components/messages/MessageBubbleItem';
 import { useMessagesTheme } from '../../components/messages/messagesTheme';
-import {
-  useMockMessagesStore,
-  type MockChatMessage,
-  type MockMessageReplyRef,
-} from '../../components/messages/mockMessagesStore';
 import { useKeyboardHeight } from '../../hooks/community/useKeyboardHeight';
+import { dmSocketClient } from '../../services/dmSocketClient';
+import {
+  DmApiError,
+  type DmReplyRefDTO,
+  type DmReportReasonKey,
+} from '../../services/messagesApi';
 import { toastManager } from '../../services/toastManager';
 import { useTranslation } from '../../src/i18n';
+import {
+  computeMessageStatus,
+  formatDayDividerLabel,
+  formatPresenceText,
+  getCalendarDayKey,
+  getInitials,
+  getPeerParticipant,
+  isConversationBlocked,
+  useMessagesStore,
+  type ClientDmMessage,
+} from '../../stores/useMessagesStore';
 import { getAppFont } from '../../utils/fontSetup';
 import { isKeyboardControllerActive } from '../../utils/keyboardControllerSafe';
 
 const QUICK_EMOJIS = ['🔥', '👀', '👏', '⚽', '❤️', '😂', '🏆', '💪'];
 const REACTION_BAR_HEIGHT = 50;
 const ACTION_MENU_ESTIMATED_HEIGHT = 196;
+const MAX_MESSAGE_LENGTH = 4000;
 
 interface MessageContextState {
-  message: MockChatMessage;
+  message: ClientDmMessage;
   anchor: BubbleAnchor;
 }
 
@@ -126,6 +140,7 @@ function ReactionEmojiButton({
 export default function ChatRoomScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { getToken, isLoaded, isSignedIn } = useAuth();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { id: rawId } = useLocalSearchParams<{ id?: string }>();
   const conversationId = typeof rawId === 'string' ? rawId : '';
@@ -134,35 +149,42 @@ export default function ChatRoomScreen() {
   const { colors, isDark } = useMessagesTheme();
   const keyboardHeight = useKeyboardHeight(true);
 
-  const conversation = useMockMessagesStore((s) =>
+  const currentUserId = useMessagesStore((s) => s.currentUserId);
+  const conversation = useMessagesStore((s) =>
     s.conversations.find((c) => c.id === conversationId),
   );
-  const isTyping = useMockMessagesStore((s) =>
-    Boolean(s.typingByConversation[conversationId]),
+  const messages = useMessagesStore(
+    (s) => s.messagesByConversation[conversationId] ?? [],
   );
-  const savedDraft = useMockMessagesStore(
-    (s) => s.draftsByConversation[conversationId] ?? '',
-  );
-  const setStoreDraft = useMockMessagesStore((s) => s.setDraft);
-  const markRead = useMockMessagesStore((s) => s.markRead);
-  const sendMessage = useMockMessagesStore((s) => s.sendMessage);
-  const retryMessage = useMockMessagesStore((s) => s.retryMessage);
-  const editMessage = useMockMessagesStore((s) => s.editMessage);
-  const deleteMessage = useMockMessagesStore((s) => s.deleteMessage);
-  const toggleReaction = useMockMessagesStore((s) => s.toggleReaction);
-  const toggleMute = useMockMessagesStore((s) => s.toggleMute);
-  const toggleArchive = useMockMessagesStore((s) => s.toggleArchive);
-  const toggleBlock = useMockMessagesStore((s) => s.toggleBlock);
+  const hasMoreBefore = useMessagesStore((s) => Boolean(s.hasMoreBeforeByConv[conversationId]));
+  const loadingMessages = useMessagesStore((s) => Boolean(s.loadingMessagesByConv[conversationId]));
+  const isTyping = useMessagesStore((s) => Boolean(s.typingByConversation[conversationId]));
+  const savedDraft = useMessagesStore((s) => s.draftsByConversation[conversationId] ?? '');
+  const initSession = useMessagesStore((s) => s.initSession);
+  const enterRoom = useMessagesStore((s) => s.enterRoom);
+  const leaveRoom = useMessagesStore((s) => s.leaveRoom);
+  const loadOlderMessages = useMessagesStore((s) => s.loadOlderMessages);
+  const loadMessagesAround = useMessagesStore((s) => s.loadMessagesAround);
+  const setStoreDraft = useMessagesStore((s) => s.setDraft);
+  const sendMessage = useMessagesStore((s) => s.sendMessage);
+  const retryMessage = useMessagesStore((s) => s.retryMessage);
+  const editMessage = useMessagesStore((s) => s.editMessage);
+  const deleteMessage = useMessagesStore((s) => s.deleteMessage);
+  const toggleReaction = useMessagesStore((s) => s.toggleReaction);
+  const toggleMute = useMessagesStore((s) => s.toggleMute);
+  const toggleArchive = useMessagesStore((s) => s.toggleArchive);
+  const toggleBlock = useMessagesStore((s) => s.toggleBlock);
+  const reportConversation = useMessagesStore((s) => s.reportConversation);
 
   const [draft, setDraft] = useState(savedDraft);
   const [contextTarget, setContextTarget] = useState<MessageContextState | null>(null);
   const [editingTarget, setEditingTarget] = useState<{
-    message: MockChatMessage;
+    message: ClientDmMessage;
     isLastInGroup: boolean;
   } | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [editEmojiOpen, setEditEmojiOpen] = useState(false);
-  const [replyTarget, setReplyTarget] = useState<MockMessageReplyRef | null>(null);
+  const [replyTarget, setReplyTarget] = useState<DmReplyRefDTO | null>(null);
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -173,15 +195,52 @@ export default function ChatRoomScreen() {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [composerHeight, setComposerHeight] = useState(68);
   const [initialUnreadCount] = useState(() => conversation?.unreadCount ?? 0);
+  const lastTypingSentAt = useRef(0);
+  const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!conversationId || !isLoaded || !isSignedIn) return;
+    let active = true;
+    void initSession(getToken).then(() => {
+      if (active) void enterRoom(conversationId);
+    });
+    return () => {
+      active = false;
+      if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+      dmSocketClient.emitTypingStop(conversationId);
+      leaveRoom(conversationId);
+    };
+  }, [conversationId, enterRoom, getToken, initSession, isLoaded, isSignedIn, leaveRoom]);
 
   useEffect(() => {
     if (!conversationId) return;
     setStoreDraft(conversationId, draft);
   }, [conversationId, draft, setStoreDraft]);
 
+  const handleDraftChange = useCallback(
+    (text: string) => {
+      setDraft(text);
+      if (!conversationId || !conversation?.canSend) return;
+      if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+      if (!text.trim()) {
+        dmSocketClient.emitTypingStop(conversationId);
+        return;
+      }
+      const now = Date.now();
+      if (now - lastTypingSentAt.current >= 1500) {
+        lastTypingSentAt.current = now;
+        dmSocketClient.emitTypingStart(conversationId);
+      }
+      typingStopTimer.current = setTimeout(() => {
+        dmSocketClient.emitTypingStop(conversationId);
+      }, 3000);
+    },
+    [conversation?.canSend, conversationId],
+  );
+
   const rootRef = useRef<View>(null);
   const blurTargetRef = useRef<View>(null);
-  const listRef = useRef<FlatList<MockChatMessage>>(null);
+  const listRef = useRef<FlatList<ClientDmMessage>>(null);
   const inputRef = useRef<TextInput>(null);
   const editInputRef = useRef<TextInput>(null);
   const sendScale = useSharedValue(1);
@@ -196,9 +255,11 @@ export default function ChatRoomScreen() {
     [language],
   );
 
-  useEffect(() => {
-    if (conversationId) markRead(conversationId);
-  }, [conversationId, markRead]);
+  const peer = useMemo(
+    () => (conversation ? getPeerParticipant(conversation, currentUserId) : null),
+    [conversation, currentUserId],
+  );
+  const blocked = conversation ? isConversationBlocked(conversation) : false;
 
   const scrollToBottom = useCallback((animated = true) => {
     requestAnimationFrame(() => {
@@ -223,28 +284,28 @@ export default function ChatRoomScreen() {
   }, [isTyping, scrollToBottom]);
 
   const contextInfo = useMemo(() => {
-    if (!contextTarget || !conversation) return null;
-    const idx = conversation.messages.findIndex((m) => m.id === contextTarget.message.id);
+    if (!contextTarget) return null;
+    const idx = messages.findIndex((m) => m.id === contextTarget.message.id);
     if (idx < 0) return null;
-    const message = conversation.messages[idx];
-    const next = conversation.messages[idx + 1];
+    const message = messages[idx];
+    const next = messages[idx + 1];
     return {
       message,
-      isLastInGroup: !next || next.sender !== message.sender,
+      isLastInGroup: !next || next.senderId !== message.senderId,
     };
-  }, [contextTarget, conversation]);
+  }, [contextTarget, messages]);
   const contextMessage = contextInfo?.message ?? null;
   const reactionDetailMsg = useMemo(() => {
-    if (!reactionDetailMsgId || !conversation) return null;
-    return conversation.messages.find((m) => m.id === reactionDetailMsgId) ?? null;
-  }, [conversation, reactionDetailMsgId]);
+    if (!reactionDetailMsgId) return null;
+    return messages.find((m) => m.id === reactionDetailMsgId) ?? null;
+  }, [messages, reactionDetailMsgId]);
 
   const unreadDividerIndex = useMemo(() => {
-    if (!conversation || initialUnreadCount <= 0) return -1;
-    const total = conversation.messages.length;
+    if (initialUnreadCount <= 0) return -1;
+    const total = messages.length;
     if (total === 0) return -1;
     return Math.max(0, total - initialUnreadCount);
-  }, [conversation, initialUnreadCount]);
+  }, [initialUnreadCount, messages.length]);
 
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
@@ -277,18 +338,34 @@ export default function ChatRoomScreen() {
 
   const handleSend = useCallback(() => {
     const trimmed = draft.trim();
-    if (!trimmed || !conversationId || conversation?.blocked) return;
+    if (!trimmed || !conversationId || !conversation?.canSend) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     pulseSendButton();
-    sendMessage(conversationId, trimmed, { replyTo: replyTarget, isAr });
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    dmSocketClient.emitTypingStop(conversationId);
+
+    const currentReply = replyTarget;
     setReplyTarget(null);
     setDraft('');
     setEmojiOpen(false);
     setTimeout(() => scrollToBottom(true), 80);
+
+    void sendMessage(conversationId, trimmed, currentReply).catch((err: unknown) => {
+      if (err instanceof DmApiError && err.status === 429) {
+        const sec = err.retryAfterSec ?? 10;
+        toastManager.showError(
+          isAr ? 'تم تجاوز الحد' : 'Rate limited',
+          isAr ? `حاول مرة أخرى بعد ${sec} ثانية` : `Please wait ${sec}s before sending again`,
+        );
+      } else if (err instanceof DmApiError) {
+        toastManager.showError(isAr ? 'تعذر الإرسال' : 'Failed to send', err.message);
+      }
+    });
   }, [
-    conversation?.blocked,
+    conversation?.canSend,
     conversationId,
     draft,
+    isAr,
     pulseSendButton,
     replyTarget,
     scrollToBottom,
@@ -296,38 +373,38 @@ export default function ChatRoomScreen() {
   ]);
 
   const handleReplyFromMessage = useCallback(
-    (msg: MockChatMessage) => {
-      if (!conversation || msg.deleted || conversation.blocked) return;
+    (msg: ClientDmMessage) => {
+      if (!conversation || !peer || msg.deleted || !conversation.canSend) return;
+      const isMe = Boolean(currentUserId && msg.senderId === currentUserId);
       setContextTarget(null);
       setReplyTarget({
         id: msg.id,
-        senderName:
-          msg.sender === 'me'
-            ? isAr
-              ? 'أنت'
-              : 'You'
-            : conversation.user.name,
+        seq: msg.seq,
+        senderId: msg.senderId,
+        senderName: isMe ? (isAr ? 'أنت' : 'You') : peer.displayName,
         text: msg.text,
+        deleted: false,
       });
       setTimeout(() => inputRef.current?.focus(), 80);
     },
-    [conversation, isAr],
+    [conversation, currentUserId, isAr, peer],
   );
 
   const handleStartEdit = useCallback(
-    (msg: MockChatMessage) => {
-      if (msg.sender !== 'me' || msg.deleted || !conversation) return;
-      const idx = conversation.messages.findIndex((m) => m.id === msg.id);
-      const next = idx >= 0 ? conversation.messages[idx + 1] : undefined;
-      const isLastInGroup = !next || next.sender !== msg.sender;
+    (msg: ClientDmMessage) => {
+      const isMe = Boolean(currentUserId && msg.senderId === currentUserId);
+      if (!isMe || msg.deleted || !conversation || msg.seq === 0) return;
+      const idx = messages.findIndex((m) => m.id === msg.id);
+      const next = idx >= 0 ? messages[idx + 1] : undefined;
+      const isLastInGroup = !next || next.senderId !== msg.senderId;
       setReplyTarget(null);
       setContextTarget(null);
       setEditEmojiOpen(false);
       setEditingTarget({ message: msg, isLastInGroup });
-      setEditDraft(msg.text);
+      setEditDraft(msg.text ?? '');
       setTimeout(() => editInputRef.current?.focus(), 90);
     },
-    [conversation],
+    [conversation, currentUserId, messages],
   );
 
   const handleCancelEdit = useCallback(() => {
@@ -342,24 +419,46 @@ export default function ChatRoomScreen() {
     const trimmed = editDraft.trim();
     if (!trimmed) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    editMessage(conversationId, editingTarget.message.id, trimmed);
+    const targetMsgId = editingTarget.message.id;
     setEditingTarget(null);
     setEditDraft('');
     setEditEmojiOpen(false);
     Keyboard.dismiss();
-  }, [conversationId, editDraft, editMessage, editingTarget]);
+    void editMessage(conversationId, targetMsgId, trimmed).catch((err: unknown) => {
+      const msg =
+        err instanceof DmApiError && err.code === 'DM_EDIT_WINDOW_EXPIRED'
+          ? isAr
+            ? 'انتهى وقت تعديل الرسالة (15 دقيقة)'
+            : 'Edit window expired (15 min)'
+          : isAr
+            ? 'فشل تعديل الرسالة'
+            : 'Failed to edit message';
+      toastManager.showError(isAr ? 'خطأ' : 'Error', msg);
+    });
+  }, [conversationId, editDraft, editMessage, editingTarget, isAr]);
 
   const handleConfirmDeleteMsg = useCallback(() => {
     if (!deleteConfirmId || !conversationId) return;
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    deleteMessage(conversationId, deleteConfirmId);
+    const targetMsgId = deleteConfirmId;
     setDeleteConfirmId(null);
     setContextTarget(null);
-  }, [conversationId, deleteConfirmId, deleteMessage]);
+    void deleteMessage(conversationId, targetMsgId).catch((err: unknown) => {
+      const msg =
+        err instanceof DmApiError && err.code === 'DM_DELETE_WINDOW_EXPIRED'
+          ? isAr
+            ? 'انتهى وقت حذف الرسالة (ساعة واحدة)'
+            : 'Delete window expired (1 hour)'
+          : isAr
+            ? 'فشل حذف الرسالة'
+            : 'Failed to delete message';
+      toastManager.showError(isAr ? 'خطأ' : 'Error', msg);
+    });
+  }, [conversationId, deleteConfirmId, deleteMessage, isAr]);
 
   const handleCopyMessage = useCallback(
-    async (msg: MockChatMessage) => {
-      if (msg.deleted) return;
+    async (msg: ClientDmMessage) => {
+      if (msg.deleted || !msg.text) return;
       await Clipboard.setStringAsync(msg.text);
       setContextTarget(null);
       toastManager.showSuccess(isAr ? 'تم النسخ' : 'Copied', '');
@@ -368,35 +467,49 @@ export default function ChatRoomScreen() {
   );
 
   const handleQuickReact = useCallback(
-    (msg: MockChatMessage, emoji: string) => {
-      if (!conversationId) return;
-      toggleReaction(conversationId, msg.id, emoji);
+    (msg: ClientDmMessage, emoji: string) => {
+      if (!conversationId || msg.seq === 0) return;
       setContextTarget(null);
+      void toggleReaction(conversationId, msg.id, emoji).catch(() => {
+        toastManager.showError(isAr ? 'خطأ' : 'Error', isAr ? 'فشل التفاعل' : 'Failed to react');
+      });
     },
-    [conversationId, toggleReaction],
+    [conversationId, isAr, toggleReaction],
   );
 
   const handleJumpToQuote = useCallback(
-    (targetId: string) => {
-      if (!conversation) return;
-      const idx = conversation.messages.findIndex((m) => m.id === targetId);
-      if (idx < 0) return;
+    async (targetId: string) => {
+      if (!conversationId) return;
+      let idx = messages.findIndex((m) => m.id === targetId);
+      if (idx < 0) {
+        const loaded = await loadMessagesAround(conversationId, targetId);
+        if (!loaded) return;
+        const latest = useMessagesStore.getState().messagesByConversation[conversationId] ?? [];
+        idx = latest.findIndex((m) => m.id === targetId);
+        if (idx < 0) return;
+      }
       listRef.current?.scrollToIndex({ index: idx, animated: true, viewPosition: 0.45 });
       setHighlightedMsgId(targetId);
       setTimeout(() => setHighlightedMsgId(null), 900);
     },
-    [conversation],
+    [conversationId, loadMessagesAround, messages],
   );
 
-  const handleListScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
-    const distanceFromBottom =
-      contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    setShowScrollBottom(distanceFromBottom > 160);
-  }, []);
+  const handleListScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+      const distanceFromBottom =
+        contentSize.height - (contentOffset.y + layoutMeasurement.height);
+      setShowScrollBottom(distanceFromBottom > 160);
+      if (contentOffset.y < 120 && hasMoreBefore && !loadingMessages && conversationId) {
+        void loadOlderMessages(conversationId);
+      }
+    },
+    [conversationId, hasMoreBefore, loadOlderMessages, loadingMessages],
+  );
 
   const handleLongPressBubble = useCallback(
-    (message: MockChatMessage, anchor: BubbleAnchor) => {
+    (message: ClientDmMessage, anchor: BubbleAnchor) => {
       Keyboard.dismiss();
       setContextTarget({ message, anchor });
     },
@@ -407,7 +520,7 @@ export default function ChatRoomScreen() {
   const floatingLayout = useMemo(() => {
     if (!contextTarget) return null;
     const { anchor, message } = contextTarget;
-    const isMe = message.sender === 'me';
+    const isMe = Boolean(currentUserId && message.senderId === currentUserId);
     const onRightSide = isMe ? !isAr : isAr;
 
     const minTop = insets.top + 68;
@@ -437,24 +550,32 @@ export default function ChatRoomScreen() {
     };
   }, [contextTarget, insets.bottom, insets.top, isAr, keyboardHeight, screenHeight, screenWidth]);
 
-  if (!conversation) {
+  if (!conversation || !peer) {
     return (
       <View style={[styles.root, styles.missingWrap, { backgroundColor: colors.bg }]}>
         <StatusBar barStyle={colors.statusBar} />
-        <Text style={{ color: colors.muted, fontFamily: fonts.medium, fontSize: 15 }}>
-          {isAr ? 'المحادثة غير موجودة' : 'Conversation not found'}
-        </Text>
-        <Pressable
-          onPress={() => router.replace('/(tabs)/messages')}
-          style={[styles.backFallbackBtn, { backgroundColor: colors.primary }]}
-        >
-          <Text style={{ color: '#FFFFFF', fontFamily: fonts.bold }}>
-            {isAr ? 'الرجوع للرسائل' : 'Back to Messages'}
-          </Text>
-        </Pressable>
+        {loadingMessages ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : (
+          <>
+            <Text style={{ color: colors.muted, fontFamily: fonts.medium, fontSize: 15 }}>
+              {isAr ? 'المحادثة غير موجودة' : 'Conversation not found'}
+            </Text>
+            <Pressable
+              onPress={() => router.replace('/(tabs)/messages')}
+              style={[styles.backFallbackBtn, { backgroundColor: colors.primary }]}
+            >
+              <Text style={{ color: '#FFFFFF', fontFamily: fonts.bold }}>
+                {isAr ? 'الرجوع للرسائل' : 'Back to Messages'}
+              </Text>
+            </Pressable>
+          </>
+        )}
       </View>
     );
   }
+
+  const presenceText = formatPresenceText(peer, blocked, isAr);
 
   const listBottomPadding =
     18 + (isKeyboardControllerActive && keyboardHeight > 0 ? keyboardHeight + composerHeight * 0.25 : 0);
@@ -488,36 +609,36 @@ export default function ChatRoomScreen() {
             style={[styles.headerProfileTrigger, { flexDirection: rowDir }]}
           >
             <ChatAvatar
-              uri={conversation.user.avatar}
-              initials={conversation.user.initials}
+              uri={peer.avatar}
+              initials={getInitials(peer.displayName)}
               size={42}
-              isOnline={conversation.user.isOnline && !conversation.blocked}
+              isOnline={peer.isOnline && !blocked}
               ringColor={colors.headerBg}
               fontFamily={fonts.bold}
             />
             <View style={{ alignItems: isAr ? 'flex-end' : 'flex-start', gap: 2 }}>
               <View style={[styles.headerTitleRow, { flexDirection: rowDir }]}>
                 <Text style={[styles.headerName, { fontFamily: fonts.bold, color: colors.ink }]}>
-                  {conversation.user.name}
+                  {peer.displayName}
                 </Text>
-                <ChatUserBadges user={conversation.user} isAr={isAr} size={16} />
+                <ChatUserBadges user={peer} isAr={isAr} size={16} />
               </View>
               <Text
                 style={[
                   styles.headerStatus,
                   {
                     fontFamily: fonts.regular,
-                    color: conversation.blocked
+                    color: blocked
                       ? colors.danger
                       : isTyping
                         ? colors.primary
-                        : conversation.user.isOnline
+                        : peer.isOnline
                           ? colors.online
                           : colors.muted,
                   },
                 ]}
               >
-                {conversation.blocked
+                {blocked
                   ? isAr
                     ? 'محظور'
                     : 'Blocked'
@@ -525,9 +646,7 @@ export default function ChatRoomScreen() {
                     ? isAr
                       ? 'يكتب الآن...'
                       : 'Typing...'
-                    : isAr
-                      ? conversation.user.statusTextAr
-                      : conversation.user.statusTextEn}
+                    : presenceText}
               </Text>
             </View>
           </Pressable>
@@ -551,8 +670,8 @@ export default function ChatRoomScreen() {
         <ChatWallpaperPattern strokeColor={colors.patternStroke} />
         <FlatList
           ref={listRef}
-          data={conversation.messages}
-          keyExtractor={(item) => item.id}
+          data={messages}
+          keyExtractor={(item) => (item.seq > 0 ? item.id : item.clientMessageId)}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           onScroll={handleListScroll}
@@ -568,42 +687,58 @@ export default function ChatRoomScreen() {
             { paddingBottom: listBottomPadding },
           ]}
           showsVerticalScrollIndicator={false}
+          ListHeaderComponent={
+            hasMoreBefore ? (
+              <View style={{ paddingVertical: 10, alignItems: 'center' }}>
+                {loadingMessages ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Pressable onPress={() => void loadOlderMessages(conversationId)}>
+                    <Text style={{ fontFamily: fonts.semibold, color: colors.primary, fontSize: 13 }}>
+                      {isAr ? 'تحميل رسائل أقدم' : 'Load older messages'}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : null
+          }
           ListFooterComponent={
             isTyping ? (
               <TypingIndicatorBubble
-                user={conversation.user}
+                peer={peer}
                 isAr={isAr}
                 fonts={{ bold: fonts.bold }}
               />
             ) : null
           }
           ListEmptyComponent={
-            <View style={styles.emptyChat}>
-              <Text style={[styles.emptyChatText, { fontFamily: fonts.regular, color: colors.muted }]}>
-                {isAr
-                  ? `ابدأ المحادثة مع ${conversation.user.name} 👋`
-                  : `Start chatting with ${conversation.user.name} 👋`}
-              </Text>
-            </View>
+            loadingMessages ? (
+              <View style={styles.emptyChat}>
+                <ActivityIndicator color={colors.primary} />
+              </View>
+            ) : (
+              <View style={styles.emptyChat}>
+                <Text style={[styles.emptyChatText, { fontFamily: fonts.regular, color: colors.muted }]}>
+                  {isAr
+                    ? `ابدأ المحادثة مع ${peer.displayName} 👋`
+                    : `Start chatting with ${peer.displayName} 👋`}
+                </Text>
+              </View>
+            )
           }
           renderItem={({ item, index }) => {
-            const prev = conversation.messages[index - 1];
-            const next = conversation.messages[index + 1];
-            const itemDay = item.dayKey ?? 'today';
-            const prevDay = prev ? (prev.dayKey ?? 'today') : null;
+            const prev = messages[index - 1];
+            const next = messages[index + 1];
+            const itemDay = getCalendarDayKey(item.createdAt);
+            const prevDay = prev ? getCalendarDayKey(prev.createdAt) : null;
             const showDayDivider = index === 0 || itemDay !== prevDay;
             const showUnreadDivider = index === unreadDividerIndex && initialUnreadCount > 0;
-            const isFirstInGroup = !prev || prev.sender !== item.sender || showDayDivider;
+            const isFirstInGroup = !prev || prev.senderId !== item.senderId || showDayDivider;
             const isLastInGroup =
-              !next || next.sender !== item.sender || (next.dayKey ?? 'today') !== itemDay;
-            const dayLabel =
-              itemDay === 'yesterday'
-                ? isAr
-                  ? 'أمس'
-                  : 'Yesterday'
-                : isAr
-                  ? 'اليوم'
-                  : 'Today';
+              !next || next.senderId !== item.senderId || getCalendarDayKey(next.createdAt) !== itemDay;
+            const dayLabel = formatDayDividerLabel(item.createdAt, isAr);
+            const isMe = Boolean(currentUserId && item.senderId === currentUserId);
+            const computedStatus = computeMessageStatus(item, conversation, currentUserId);
             return (
               <View>
                 {showDayDivider ? (
@@ -636,12 +771,14 @@ export default function ChatRoomScreen() {
                 ) : null}
                 <MessageBubbleItem
                   message={item}
-                  user={conversation.user}
+                  status={computedStatus}
+                  currentUserId={currentUserId}
+                  peer={peer}
                   isAr={isAr}
                   isSelected={contextMessage?.id === item.id}
                   isHighlighted={item.id === highlightedMsgId}
                   overlayOpen={Boolean(contextTarget)}
-                  showAvatar={item.sender === 'them' && isLastInGroup}
+                  showAvatar={!isMe && isLastInGroup}
                   isFirstInGroup={isFirstInGroup}
                   isLastInGroup={isLastInGroup}
                   rootViewRef={rootRef}
@@ -650,8 +787,12 @@ export default function ChatRoomScreen() {
                   onReply={handleReplyFromMessage}
                   onQuickReact={handleQuickReact}
                   onPressReactions={(msg) => setReactionDetailMsgId(msg.id)}
-                  onRetry={(msgId) => retryMessage(conversation.id, msgId)}
-                  onPressQuote={handleJumpToQuote}
+                  onRetry={(clientMsgId) => {
+                    void retryMessage(conversation.id, clientMsgId);
+                  }}
+                  onPressQuote={(replyId) => {
+                    void handleJumpToQuote(replyId);
+                  }}
                 />
               </View>
             );
@@ -690,7 +831,7 @@ export default function ChatRoomScreen() {
       </View>
 
       {/* Bottom Dock — WhatsApp-style Reply Card + Composer */}
-      {conversation.blocked ? (
+      {!conversation.canSend ? (
         <View
           style={[
             styles.blockedDock,
@@ -702,26 +843,40 @@ export default function ChatRoomScreen() {
           ]}
         >
           <Text style={[styles.blockedText, { fontFamily: fonts.medium, color: colors.muted }]}>
-            {isAr
-              ? `لقد قمت بحظر ${conversation.user.name}. قم بإلغاء الحظر لإرسال رسائل.`
-              : `You blocked ${conversation.user.name}. Unblock to send messages.`}
+            {conversation.blockStatus.blockedByMe
+              ? isAr
+                ? `لقد قمت بحظر ${peer.displayName}. قم بإلغاء الحظر لإرسال رسائل.`
+                : `You blocked ${peer.displayName}. Unblock to send messages.`
+              : conversation.blockStatus.blockedMe
+                ? isAr
+                  ? 'لا يمكنك إرسال رسائل في هذه المحادثة.'
+                  : 'You cannot send messages in this conversation.'
+                : conversation.sendDisabledReason === 'AGE_TIER_MISMATCH'
+                  ? isAr
+                    ? 'المراسلة غير متاحة بين الفئات العمرية المختلفة.'
+                    : 'Direct messaging is restricted between teens and adults.'
+                  : isAr
+                    ? 'هذا الحساب غير متاح حالياً.'
+                    : 'This account is no longer available.'}
           </Text>
-          <Pressable
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              toggleBlock(conversation.id);
-            }}
-            style={[styles.unblockBtn, { backgroundColor: colors.primarySoftBg }]}
-          >
-            <Text
-              style={[
-                styles.unblockText,
-                { fontFamily: fonts.bold, color: isDark ? colors.primaryLight : colors.primary },
-              ]}
+          {conversation.blockStatus.blockedByMe ? (
+            <Pressable
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                void toggleBlock(conversation.id);
+              }}
+              style={[styles.unblockBtn, { backgroundColor: colors.primarySoftBg }]}
             >
-              {isAr ? 'إلغاء الحظر' : 'Unblock'}
-            </Text>
-          </Pressable>
+              <Text
+                style={[
+                  styles.unblockText,
+                  { fontFamily: fonts.bold, color: isDark ? colors.primaryLight : colors.primary },
+                ]}
+              >
+                {isAr ? 'إلغاء الحظر' : 'Unblock'}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : (
         (() => {
@@ -838,9 +993,10 @@ export default function ChatRoomScreen() {
                   <TextInput
                     ref={inputRef}
                     value={draft}
-                    onChangeText={setDraft}
+                    onChangeText={handleDraftChange}
                     onFocus={() => setTimeout(() => scrollToBottom(true), 120)}
                     multiline
+                    maxLength={MAX_MESSAGE_LENGTH}
                     placeholder={isAr ? 'اكتب رسالة...' : 'Write a message...'}
                     placeholderTextColor={colors.subtle}
                     style={[
@@ -928,6 +1084,8 @@ export default function ChatRoomScreen() {
           >
             <FocusedBubbleSpotlight
               message={contextMessage}
+              status={computeMessageStatus(contextMessage, conversation, currentUserId)}
+              currentUserId={currentUserId}
               isAr={isAr}
               isLastInGroup={contextInfo.isLastInGroup}
               fonts={fonts}
@@ -950,7 +1108,10 @@ export default function ChatRoomScreen() {
           >
             {REACTION_EMOJIS.map((emoji) => {
               const active = Boolean(
-                contextMessage.reactions?.some((r) => r.emoji === emoji && r.byMe),
+                currentUserId &&
+                  contextMessage.reactions?.some(
+                    (r) => r.emoji === emoji && r.userIds.includes(currentUserId),
+                  ),
               );
               return (
                 <ReactionEmojiButton
@@ -999,7 +1160,7 @@ export default function ChatRoomScreen() {
               </Text>
             </Pressable>
 
-            {contextMessage.sender === 'me' ? (
+            {Boolean(currentUserId && contextMessage.senderId === currentUserId) ? (
               <>
                 <View style={[styles.floatingDivider, { backgroundColor: colors.headerBorder }]} />
                 <Pressable
@@ -1011,24 +1172,22 @@ export default function ChatRoomScreen() {
                     {isAr ? 'تعديل' : 'Edit'}
                   </Text>
                 </Pressable>
+                <View style={[styles.floatingDivider, { backgroundColor: colors.headerBorder }]} />
+                <Pressable
+                  onPress={() => {
+                    const targetId = contextMessage.id;
+                    setContextTarget(null);
+                    setDeleteConfirmId(targetId);
+                  }}
+                  style={[styles.floatingActionRow, { flexDirection: rowDir }]}
+                >
+                  <Trash2 size={18} color={colors.danger} />
+                  <Text style={[styles.floatingActionText, { fontFamily: fonts.semibold, color: colors.danger }]}>
+                    {isAr ? 'حذف' : 'Delete'}
+                  </Text>
+                </Pressable>
               </>
             ) : null}
-
-            <View style={[styles.floatingDivider, { backgroundColor: colors.headerBorder }]} />
-
-            <Pressable
-              onPress={() => {
-                const targetId = contextMessage.id;
-                setContextTarget(null);
-                setDeleteConfirmId(targetId);
-              }}
-              style={[styles.floatingActionRow, { flexDirection: rowDir }]}
-            >
-              <Trash2 size={18} color={colors.danger} />
-              <Text style={[styles.floatingActionText, { fontFamily: fonts.semibold, color: colors.danger }]}>
-                {isAr ? 'حذف' : 'Delete'}
-              </Text>
-            </Pressable>
           </Animated.View>
         </Animated.View>
       ) : null}
@@ -1112,6 +1271,8 @@ export default function ChatRoomScreen() {
                       text: editDraft.trim() ? editDraft : editingTarget.message.text,
                       edited: true,
                     }}
+                    status={computeMessageStatus(editingTarget.message, conversation, currentUserId)}
+                    currentUserId={currentUserId}
                     isAr={isAr}
                     isLastInGroup={editingTarget.isLastInGroup}
                     fonts={fonts}
@@ -1166,6 +1327,7 @@ export default function ChatRoomScreen() {
                     value={editDraft}
                     onChangeText={setEditDraft}
                     multiline
+                    maxLength={MAX_MESSAGE_LENGTH}
                     autoFocus
                     placeholder={isAr ? 'عدّل رسالتك...' : 'Edit your message...'}
                     placeholderTextColor={colors.subtle}
@@ -1273,25 +1435,25 @@ export default function ChatRoomScreen() {
           >
             <View style={[styles.sheetHandle, { backgroundColor: colors.headerBorder }]} />
             <ChatAvatar
-              uri={conversation.user.avatar}
-              initials={conversation.user.initials}
+              uri={peer.avatar}
+              initials={getInitials(peer.displayName)}
               size={74}
-              isOnline={conversation.user.isOnline && !conversation.blocked}
+              isOnline={peer.isOnline && !blocked}
               ringColor={colors.modalBg}
               fontFamily={fonts.bold}
             />
             <View style={[styles.profileNameRow, { flexDirection: rowDir }]}>
               <Text style={[styles.profileName, { fontFamily: fonts.bold, color: colors.ink }]}>
-                {conversation.user.name}
+                {peer.displayName}
               </Text>
-              <ChatUserBadges user={conversation.user} isAr={isAr} size={19} interactive />
+              <ChatUserBadges user={peer} isAr={isAr} size={19} interactive />
             </View>
             <Text style={[styles.profileStatus, { fontFamily: fonts.regular, color: colors.muted }]}>
-              {isAr ? conversation.user.statusTextAr : conversation.user.statusTextEn}
+              {presenceText}
             </Text>
 
             <View style={[styles.profileBadgesRow, { flexDirection: rowDir }]}>
-              {conversation.user.favoriteTeamAr || conversation.user.favoriteTeamEn ? (
+              {peer.favoriteTeam ? (
                 <View style={[styles.profilePill, { flexDirection: rowDir, backgroundColor: colors.primarySoftBg }]}>
                   <Shield size={13} color={isDark ? colors.primaryLight : colors.primary} />
                   <Text
@@ -1303,30 +1465,30 @@ export default function ChatRoomScreen() {
                       },
                     ]}
                   >
-                    {isAr ? conversation.user.favoriteTeamAr : conversation.user.favoriteTeamEn}
+                    {peer.favoriteTeam}
                   </Text>
                 </View>
               ) : null}
-              {conversation.user.badgeAr || conversation.user.badgeEn ? (
+              {peer.badge ? (
                 <View style={[styles.profilePill, { flexDirection: rowDir, backgroundColor: colors.dayPillBg }]}>
                   <Trophy size={13} color={isDark ? colors.primaryLight : colors.primary} />
                   <Text style={[styles.profilePillText, { fontFamily: fonts.semibold, color: colors.ink }]}>
-                    {isAr ? conversation.user.badgeAr : conversation.user.badgeEn}
+                    {peer.badge.title || (isAr ? peer.badge.nameAr : peer.badge.nameEn)}
                   </Text>
                 </View>
               ) : null}
             </View>
 
-            {conversation.user.bioAr || conversation.user.bioEn ? (
+            {peer.bio ? (
               <Text style={[styles.profileBio, { fontFamily: fonts.regular, color: colors.muted }]}>
-                {isAr ? conversation.user.bioAr : conversation.user.bioEn}
+                {peer.bio}
               </Text>
             ) : null}
 
             <View style={[styles.profileActionsRow, { flexDirection: rowDir }]}>
               <Pressable
                 onPress={() => {
-                  toggleMute(conversation.id);
+                  void toggleMute(conversation.id);
                   setProfileSheetOpen(false);
                 }}
                 style={[styles.profileActionBtn, { backgroundColor: colors.primarySoftBg }]}
@@ -1341,7 +1503,7 @@ export default function ChatRoomScreen() {
                     },
                   ]}
                 >
-                  {conversation.muted
+                  {conversation.myState.muted
                     ? isAr
                       ? 'إلغاء الكتم'
                       : 'Unmute'
@@ -1353,14 +1515,14 @@ export default function ChatRoomScreen() {
 
               <Pressable
                 onPress={() => {
-                  toggleBlock(conversation.id);
+                  void toggleBlock(conversation.id);
                   setProfileSheetOpen(false);
                 }}
                 style={[styles.profileActionBtn, { backgroundColor: colors.dangerSoftBg }]}
               >
                 <ShieldBan size={18} color={colors.danger} />
                 <Text style={[styles.profileActionText, { fontFamily: fonts.semibold, color: colors.danger }]}>
-                  {conversation.blocked
+                  {conversation.blockStatus.blockedByMe
                     ? isAr
                       ? 'إلغاء الحظر'
                       : 'Unblock'
@@ -1417,55 +1579,59 @@ export default function ChatRoomScreen() {
             >
               {isAr ? 'التفاعلات' : 'Reactions'}
             </Text>
-            {reactionDetailMsg?.reactions?.map((r) => (
-              <View key={r.emoji}>
-                {r.byMe ? (
-                  <Pressable
-                    onPress={() => {
-                      toggleReaction(conversation.id, reactionDetailMsg.id, r.emoji);
-                      if ((reactionDetailMsg.reactions?.length ?? 0) <= 1 && r.count <= 1) {
-                        setReactionDetailMsgId(null);
-                      }
-                    }}
-                    style={[styles.reactionSheetRow, { flexDirection: rowDir }]}
-                  >
-                    <View style={{ alignItems: isAr ? 'flex-end' : 'flex-start', flex: 1 }}>
-                      <Text style={[styles.reactionSheetName, { fontFamily: fonts.bold, color: colors.ink }]}>
-                        {isAr ? 'أنت' : 'You'}
-                      </Text>
-                      <Text style={[styles.reactionSheetHint, { fontFamily: fonts.regular, color: colors.muted }]}>
-                        {isAr ? 'اضغط للإزالة' : 'Tap to remove'}
-                      </Text>
-                    </View>
-                    <Text style={styles.reactionSheetEmoji}>{r.emoji}</Text>
-                  </Pressable>
-                ) : null}
-                {r.count > (r.byMe ? 1 : 0) ? (
-                  <View style={[styles.reactionSheetRow, { flexDirection: rowDir }]}>
-                    <ChatAvatar
-                      uri={conversation.user.avatar}
-                      initials={conversation.user.initials}
-                      size={34}
-                      fontFamily={fonts.bold}
-                    />
-                    <Text
-                      style={[
-                        styles.reactionSheetName,
-                        {
-                          fontFamily: fonts.semibold,
-                          color: colors.ink,
-                          flex: 1,
-                          textAlign: isAr ? 'right' : 'left',
-                        },
-                      ]}
+            {reactionDetailMsg?.reactions?.map((r) => {
+              const byMe = Boolean(currentUserId && r.userIds.includes(currentUserId));
+              const othersCount = r.count - (byMe ? 1 : 0);
+              return (
+                <View key={r.emoji}>
+                  {byMe ? (
+                    <Pressable
+                      onPress={() => {
+                        void toggleReaction(conversation.id, reactionDetailMsg.id, r.emoji);
+                        if ((reactionDetailMsg.reactions?.length ?? 0) <= 1 && r.count <= 1) {
+                          setReactionDetailMsgId(null);
+                        }
+                      }}
+                      style={[styles.reactionSheetRow, { flexDirection: rowDir }]}
                     >
-                      {conversation.user.name}
-                    </Text>
-                    <Text style={styles.reactionSheetEmoji}>{r.emoji}</Text>
-                  </View>
-                ) : null}
-              </View>
-            ))}
+                      <View style={{ alignItems: isAr ? 'flex-end' : 'flex-start', flex: 1 }}>
+                        <Text style={[styles.reactionSheetName, { fontFamily: fonts.bold, color: colors.ink }]}>
+                          {isAr ? 'أنت' : 'You'}
+                        </Text>
+                        <Text style={[styles.reactionSheetHint, { fontFamily: fonts.regular, color: colors.muted }]}>
+                          {isAr ? 'اضغط للإزالة' : 'Tap to remove'}
+                        </Text>
+                      </View>
+                      <Text style={styles.reactionSheetEmoji}>{r.emoji}</Text>
+                    </Pressable>
+                  ) : null}
+                  {othersCount > 0 ? (
+                    <View style={[styles.reactionSheetRow, { flexDirection: rowDir }]}>
+                      <ChatAvatar
+                        uri={peer.avatar}
+                        initials={getInitials(peer.displayName)}
+                        size={34}
+                        fontFamily={fonts.bold}
+                      />
+                      <Text
+                        style={[
+                          styles.reactionSheetName,
+                          {
+                            fontFamily: fonts.semibold,
+                            color: colors.ink,
+                            flex: 1,
+                            textAlign: isAr ? 'right' : 'left',
+                          },
+                        ]}
+                      >
+                        {peer.displayName}
+                      </Text>
+                      <Text style={styles.reactionSheetEmoji}>{r.emoji}</Text>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
           </Pressable>
         </Pressable>
       </Modal>
@@ -1492,14 +1658,14 @@ export default function ChatRoomScreen() {
           >
             <Pressable
               onPress={() => {
-                toggleMute(conversation.id);
+                void toggleMute(conversation.id);
                 setMenuOpen(false);
               }}
               style={[styles.menuItem, { flexDirection: rowDir }]}
             >
               <BellOff size={20} color={colors.primary} />
               <Text style={[styles.menuItemText, { fontFamily: fonts.semibold, color: colors.ink }]}>
-                {conversation.muted
+                {conversation.myState.muted
                   ? isAr
                     ? 'إلغاء كتم الإشعارات'
                     : 'Unmute notifications'
@@ -1511,7 +1677,7 @@ export default function ChatRoomScreen() {
 
             <Pressable
               onPress={() => {
-                toggleArchive(conversation.id);
+                void toggleArchive(conversation.id);
                 setMenuOpen(false);
                 handleBack();
               }}
@@ -1519,7 +1685,7 @@ export default function ChatRoomScreen() {
             >
               <Archive size={20} color={colors.primary} />
               <Text style={[styles.menuItemText, { fontFamily: fonts.semibold, color: colors.ink }]}>
-                {conversation.archived
+                {conversation.myState.archived
                   ? isAr
                     ? 'إلغاء الأرشفة'
                     : 'Unarchive chat'
@@ -1531,14 +1697,14 @@ export default function ChatRoomScreen() {
 
             <Pressable
               onPress={() => {
-                toggleBlock(conversation.id);
+                void toggleBlock(conversation.id);
                 setMenuOpen(false);
               }}
               style={[styles.menuItem, { flexDirection: rowDir }]}
             >
               <ShieldBan size={20} color={colors.danger} />
               <Text style={[styles.menuItemText, { fontFamily: fonts.semibold, color: colors.danger }]}>
-                {conversation.blocked
+                {conversation.blockStatus.blockedByMe
                   ? isAr
                     ? 'إلغاء حظر المستخدم'
                     : 'Unblock user'
@@ -1560,26 +1726,6 @@ export default function ChatRoomScreen() {
                 {isAr ? 'إبلاغ عن المستخدم' : 'Report user'}
               </Text>
             </Pressable>
-
-            {!conversation.blocked ? (
-              <Pressable
-                onPress={() => {
-                  setMenuOpen(false);
-                  sendMessage(
-                    conversation.id,
-                    isAr ? 'أكيد! متحمس جدًا للمباراة 👀' : 'Excited for the match 👀',
-                    { simulateFail: true },
-                  );
-                  setTimeout(() => scrollToBottom(true), 80);
-                }}
-                style={[styles.menuItem, { flexDirection: rowDir }]}
-              >
-                <WifiOff size={20} color={colors.danger} />
-                <Text style={[styles.menuItemText, { fontFamily: fonts.semibold, color: colors.danger }]}>
-                  {isAr ? 'تجربة رسالة فشل إرسالها' : 'Simulate failed message'}
-                </Text>
-              </Pressable>
-            ) : null}
           </View>
         </Pressable>
       </Modal>
@@ -1587,20 +1733,30 @@ export default function ChatRoomScreen() {
       {/* Report User Modal */}
       <ReportChatModal
         visible={reportModalOpen}
-        userName={conversation.user.name}
-        isAlreadyBlocked={conversation.blocked}
+        userName={peer.displayName}
+        isAlreadyBlocked={blocked}
         isAr={isAr}
         fonts={fonts}
         onClose={() => setReportModalOpen(false)}
-        onSubmit={(_reasonKey, alsoBlock) => {
+        onSubmit={(reasonKey, alsoBlock) => {
           setReportModalOpen(false);
-          if (alsoBlock && !conversation.blocked) {
-            toggleBlock(conversation.id);
-          }
-          toastManager.showSuccess(
-            isAr ? 'تم إرسال البلاغ' : 'Report submitted',
-            isAr ? 'شكراً لمساعدتنا في الحفاظ على أمان المجتمع' : 'Thanks for keeping the community safe',
-          );
+          void reportConversation(
+            conversation.id,
+            reasonKey as DmReportReasonKey,
+            alsoBlock,
+          )
+            .then(() => {
+              toastManager.showSuccess(
+                isAr ? 'تم إرسال البلاغ' : 'Report submitted',
+                isAr ? 'شكراً لمساعدتنا في الحفاظ على أمان المجتمع' : 'Thanks for keeping the community safe',
+              );
+            })
+            .catch(() => {
+              toastManager.showError(
+                isAr ? 'خطأ' : 'Error',
+                isAr ? 'فشل إرسال البلاغ' : 'Failed to submit report',
+              );
+            });
         }}
       />
     </View>

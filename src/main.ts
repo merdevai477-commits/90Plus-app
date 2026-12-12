@@ -273,6 +273,7 @@ import termsRoutes from './routes/terms.routes';
 import reportsRoutes from './routes/reports.routes';
 import gdprRoutes from './routes/gdpr.routes';
 import chatRoutes from './routes/chat.routes';
+import dmRoutes from './routes/dm.routes';
 import xpRoutes from './routes/xp.routes';
 import shareWinRoutes from './routes/share-win.routes';
 import communityRoutes from './routes/community.routes';
@@ -506,6 +507,7 @@ app.use(`${API_PREFIX}/gdpr`, gdprRoutes); // GDPR compliance routes
 app.use(`${API_PREFIX}/admin`, adminRoutes); // Admin routes
 app.use(`${API_PREFIX}/diagnostics/admin`, diagnosticsAdminRoutes); // 404 unless DIAGNOSTICS_ENABLED
 app.use(`${API_PREFIX}/diagnostics`, diagnosticsRoutes); // directive; 404 unless DIAGNOSTICS_ENABLED
+app.use(`${API_PREFIX}/dm`, dmRoutes); // 1:1 Direct Messages (mounted BEFORE chatRoutes root)
 app.use(`${API_PREFIX}`, chatRoutes); // AI chat: /chat/limit, /chat/stream, /conversations/*
 app.use(`${API_PREFIX}/xp`, xpRoutes); // XP system: /xp/me, /xp/users/:userId, /xp/me/history, /xp/curve
 app.use(`${API_PREFIX}/share-win`, shareWinRoutes); // Share & Win: referrals, weekly cycles, leaderboard
@@ -1195,6 +1197,18 @@ async function startServer() {
                         }
                     });
                     logger.info('✅ Match event retention cron scheduled (daily at 04:30 UTC)');
+
+                    // DM soft-deleted message body purge — daily at 04:15 UTC (30-day review retention)
+                    cron.schedule('15 4 * * *', async () => {
+                        logger.info('⏰ Cron: Running DM deleted-message purge...');
+                        try {
+                            const { runDmDeletedMessagePurge } = await import('./services/dm/dm.purge.job');
+                            await runDmDeletedMessagePurge();
+                        } catch (error) {
+                            logger.error('❌ DM purge cron failed:', error);
+                        }
+                    });
+                    logger.info('✅ DM deleted-message purge cron scheduled (daily at 04:15 UTC)');
 
                     // ✅ Fix 2: R2 Orphan Cleanup – daily at 03:00 Cairo (UTC+2 = 01:00 UTC)
                     cron.schedule('0 1 * * *', async () => {

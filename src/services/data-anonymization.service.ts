@@ -155,6 +155,14 @@ export async function anonymizeUserData(userId: string): Promise<void> {
 
     logger.info(`[Anonymization] Sessions/tokens deleted`);
 
+    // Step 12b: Remove DM reactions and disconnect active DM sockets (history remains with [Deleted User])
+    await prisma.dmReaction.deleteMany({
+      where: { userId },
+    });
+    void import('./dm/dm.gateway').then(({ DmGateway }) => {
+      DmGateway.disconnectUser(userId, 'DELETED');
+    }).catch(() => undefined);
+
     // Step 13: Keep GDPR audit logs for legal compliance (7 years)
     // No action needed - required by law
 

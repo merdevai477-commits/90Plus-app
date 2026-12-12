@@ -98,6 +98,11 @@ export class AccountDeletionService {
         // Continue even if Clerk deletion fails
       }
 
+      // Disconnect active DM sockets immediately
+      void import('./dm/dm.gateway').then(({ DmGateway }) => {
+        DmGateway.disconnectUser(userId, 'DELETED');
+      }).catch(() => undefined);
+
       logger.info(`Account deletion initiated for user ${userId}`);
     } catch (error) {
       logger.error('Error initiating account deletion:', error);
@@ -206,6 +211,31 @@ export class AccountDeletionService {
       await prisma.session.deleteMany({ where: { userId } });
       await prisma.refreshToken.deleteMany({ where: { userId } });
       await prisma.termsAcceptance.deleteMany({ where: { userId } });
+
+      // DM cleanup: delete user reactions, detach participant/sender references while preserving peer history,
+      // and drop conversations that have zero remaining non-deleted participants.
+      const userConvIds = (
+        await prisma.dmParticipant.findMany({
+          where: { userId },
+          select: { conversationId: true },
+        })
+      ).map((r) => r.conversationId);
+
+      await prisma.dmReaction.deleteMany({ where: { userId } });
+      await prisma.dmMessage.updateMany({ where: { senderId: userId }, data: { senderId: null } });
+      await prisma.dmParticipant.updateMany({ where: { userId }, data: { userId: null } });
+
+      if (userConvIds.length > 0) {
+        const remainingActive = await prisma.dmParticipant.findMany({
+          where: { conversationId: { in: userConvIds }, userId: { not: null } },
+          select: { conversationId: true },
+        });
+        const keepSet = new Set(remainingActive.map((r) => r.conversationId));
+        const orphanConvIds = userConvIds.filter((cid) => !keepSet.has(cid));
+        if (orphanConvIds.length > 0) {
+          await prisma.dmConversation.deleteMany({ where: { id: { in: orphanConvIds } } });
+        }
+      }
 
       // Enqueue R2 cleanup after DB records are gone (Fix 8)
       if (storagePaths.length > 0) {

@@ -216,6 +216,10 @@ export async function suspendUser(userId: string, reason: string, durationDays: 
         });
 
         logger.info(`User suspended: ${userId} until ${suspendedUntil.toISOString()}`);
+
+        void import('./dm/dm.gateway').then(({ DmGateway }) => {
+            DmGateway.disconnectUser(userId, 'SUSPENDED');
+        }).catch(() => undefined);
     } catch (error) {
         logger.error('Error suspending user:', error);
         throw error;

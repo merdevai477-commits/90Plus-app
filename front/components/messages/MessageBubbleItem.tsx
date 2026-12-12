@@ -17,11 +17,16 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Ban, Check, CheckCheck, Reply } from 'lucide-react-native';
+import { Ban, Check, CheckCheck, Clock, Reply } from 'lucide-react-native';
 
 import { ChatAvatar } from './ChatAvatar';
 import { useMessagesTheme } from './messagesTheme';
-import { formatChatTime, type MockChatMessage, type MockChatUser } from './mockMessagesStore';
+import type { DmMessageStatus, DmParticipantDTO } from '../../services/messagesApi';
+import {
+  formatIsoBubbleClock,
+  getInitials,
+  type ClientDmMessage,
+} from '../../stores/useMessagesStore';
 
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🔥', '👍'] as const;
 
@@ -33,8 +38,10 @@ export interface BubbleAnchor {
 }
 
 interface BubbleProps {
-  message: MockChatMessage;
-  user: MockChatUser;
+  message: ClientDmMessage;
+  status: DmMessageStatus;
+  currentUserId: string | null;
+  peer: DmParticipantDTO;
   isAr: boolean;
   isSelected: boolean;
   isHighlighted: boolean;
@@ -44,27 +51,31 @@ interface BubbleProps {
   isLastInGroup: boolean;
   rootViewRef: React.RefObject<View | null>;
   fonts: { regular: string; medium: string; semibold: string; bold: string };
-  onLongPressBubble: (msg: MockChatMessage, anchor: BubbleAnchor) => void;
-  onReply: (msg: MockChatMessage) => void;
-  onQuickReact: (msg: MockChatMessage, emoji: string) => void;
-  onPressReactions?: (msg: MockChatMessage) => void;
-  onRetry: (messageId: string) => void;
+  onLongPressBubble: (msg: ClientDmMessage, anchor: BubbleAnchor) => void;
+  onReply: (msg: ClientDmMessage) => void;
+  onQuickReact: (msg: ClientDmMessage, emoji: string) => void;
+  onPressReactions?: (msg: ClientDmMessage) => void;
+  onRetry: (clientMessageId: string) => void;
   onPressQuote: (replyMessageId: string) => void;
 }
 
 interface BubbleCardProps {
-  message: MockChatMessage;
+  message: ClientDmMessage;
+  status: DmMessageStatus;
+  currentUserId: string | null;
   isAr: boolean;
   isSelected: boolean;
   isLastInGroup: boolean;
   fonts: { regular: string; medium: string; semibold: string; bold: string };
   onPressQuote?: (replyMessageId: string) => void;
-  onQuickReact?: (msg: MockChatMessage, emoji: string) => void;
-  onPressReactions?: (msg: MockChatMessage) => void;
+  onQuickReact?: (msg: ClientDmMessage, emoji: string) => void;
+  onPressReactions?: (msg: ClientDmMessage) => void;
 }
 
 const BubbleCard = memo(function BubbleCard({
   message,
+  status,
+  currentUserId,
   isAr,
   isSelected,
   isLastInGroup,
@@ -74,7 +85,7 @@ const BubbleCard = memo(function BubbleCard({
   onPressReactions,
 }: BubbleCardProps) {
   const { colors, isDark } = useMessagesTheme();
-  const isMe = message.sender === 'me';
+  const isMe = Boolean(currentUserId && message.senderId === currentUserId);
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const onRightSide = isMe ? !isAr : isAr;
   const cornerRadii = {
@@ -109,7 +120,7 @@ const BubbleCard = memo(function BubbleCard({
             },
           ]}
         >
-          {formatChatTime(message.time, isAr)}
+          {formatIsoBubbleClock(message.createdAt, isAr)}
         </Text>
         <Ban size={13} color={isMe ? 'rgba(255,255,255,0.85)' : colors.muted} />
       </View>
@@ -154,7 +165,11 @@ const BubbleCard = memo(function BubbleCard({
             ]}
             numberOfLines={2}
           >
-            {message.replyTo.text}
+            {message.replyTo.deleted
+              ? isAr
+                ? 'تم حذف الرسالة'
+                : 'Message deleted'
+              : message.replyTo.text}
           </Text>
         </Pressable>
       ) : null}
@@ -183,12 +198,16 @@ const BubbleCard = memo(function BubbleCard({
             ]}
           >
             {message.edited
-              ? `${isAr ? 'معدلة · ' : 'edited · '}${formatChatTime(message.time, isAr)}`
-              : formatChatTime(message.time, isAr)}
+              ? `${isAr ? 'معدلة · ' : 'edited · '}${formatIsoBubbleClock(message.createdAt, isAr)}`
+              : formatIsoBubbleClock(message.createdAt, isAr)}
           </Text>
           {isMe ? (
-            message.status === 'read' ? (
+            status === 'read' ? (
               <CheckCheck size={14.5} color={colors.readReceipt} strokeWidth={2.3} />
+            ) : status === 'delivered' ? (
+              <CheckCheck size={14.5} color="rgba(255,255,255,0.78)" strokeWidth={2} />
+            ) : status === 'sending' ? (
+              <Clock size={12.5} color="rgba(255,255,255,0.65)" />
             ) : (
               <Check size={14} color="rgba(255,255,255,0.72)" />
             )
@@ -240,39 +259,42 @@ const BubbleCard = memo(function BubbleCard({
             { flexDirection: rowDir },
           ]}
         >
-          {message.reactions!.map((r) => (
-            <Pressable
-              key={r.emoji}
-              disabled={!onPressReactions && !onQuickReact}
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                if (onPressReactions) {
-                  onPressReactions(message);
-                } else {
-                  onQuickReact?.(message, r.emoji);
-                }
-              }}
-              style={[
-                styles.reactionPill,
-                {
-                  backgroundColor: r.byMe ? colors.reactionActiveBg : colors.reactionBg,
-                  borderColor: r.byMe ? colors.primary : colors.reactionBorder,
-                },
-              ]}
-            >
-              <Text style={styles.reactionEmoji}>{r.emoji}</Text>
-              {r.count > 1 ? (
-                <Text
-                  style={[
-                    styles.reactionCount,
-                    { fontFamily: fonts.bold, color: colors.ink },
-                  ]}
-                >
-                  {r.count}
-                </Text>
-              ) : null}
-            </Pressable>
-          ))}
+          {message.reactions!.map((r) => {
+            const byMe = Boolean(currentUserId && r.userIds.includes(currentUserId));
+            return (
+              <Pressable
+                key={r.emoji}
+                disabled={!onPressReactions && !onQuickReact}
+                onPress={() => {
+                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  if (onPressReactions) {
+                    onPressReactions(message);
+                  } else {
+                    onQuickReact?.(message, r.emoji);
+                  }
+                }}
+                style={[
+                  styles.reactionPill,
+                  {
+                    backgroundColor: byMe ? colors.reactionActiveBg : colors.reactionBg,
+                    borderColor: byMe ? colors.primary : colors.reactionBorder,
+                  },
+                ]}
+              >
+                <Text style={styles.reactionEmoji}>{r.emoji}</Text>
+                {r.count > 1 ? (
+                  <Text
+                    style={[
+                      styles.reactionCount,
+                      { fontFamily: fonts.bold, color: colors.ink },
+                    ]}
+                  >
+                    {r.count}
+                  </Text>
+                ) : null}
+              </Pressable>
+            );
+          })}
         </Animated.View>
       ) : null}
     </>
@@ -282,11 +304,15 @@ const BubbleCard = memo(function BubbleCard({
 /** Crisp unblurred spotlight clone rendered above the blur backdrop during long-press */
 export const FocusedBubbleSpotlight = memo(function FocusedBubbleSpotlight({
   message,
+  status,
+  currentUserId,
   isAr,
   isLastInGroup,
   fonts,
 }: {
-  message: MockChatMessage;
+  message: ClientDmMessage;
+  status: DmMessageStatus;
+  currentUserId: string | null;
   isAr: boolean;
   isLastInGroup: boolean;
   fonts: { regular: string; medium: string; semibold: string; bold: string };
@@ -295,6 +321,8 @@ export const FocusedBubbleSpotlight = memo(function FocusedBubbleSpotlight({
     <View style={styles.bubbleOuter} pointerEvents="none">
       <BubbleCard
         message={message}
+        status={status}
+        currentUserId={currentUserId}
         isAr={isAr}
         isSelected
         isLastInGroup={isLastInGroup}
@@ -306,7 +334,9 @@ export const FocusedBubbleSpotlight = memo(function FocusedBubbleSpotlight({
 
 export const MessageBubbleItem = memo(function MessageBubbleItem({
   message,
-  user,
+  status,
+  currentUserId,
+  peer,
   isAr,
   isSelected,
   isHighlighted,
@@ -324,8 +354,8 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
   onPressQuote,
 }: BubbleProps) {
   const { colors } = useMessagesTheme();
-  const isMe = message.sender === 'me';
-  const isFailed = isMe && message.status === 'failed' && !message.deleted;
+  const isMe = Boolean(currentUserId && message.senderId === currentUserId);
+  const isFailed = isMe && status === 'failed' && !message.deleted;
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const bubbleRef = useRef<View>(null);
 
@@ -488,8 +518,8 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
             <View style={styles.avatarSlot}>
               {showAvatar ? (
                 <ChatAvatar
-                  uri={user.avatar}
-                  initials={user.initials}
+                  uri={peer.avatar}
+                  initials={getInitials(peer.displayName)}
                   size={30}
                   fontFamily={fonts.bold}
                 />
@@ -514,6 +544,8 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
             <View ref={bubbleRef} collapsable={false} style={styles.bubbleOuter}>
               <BubbleCard
                 message={message}
+                status={status}
+                currentUserId={currentUserId}
                 isAr={isAr}
                 isSelected={isSelected}
                 isLastInGroup={isLastInGroup}
@@ -528,7 +560,7 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
               <Pressable
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                  onRetry(message.id);
+                  onRetry(message.clientMessageId);
                 }}
                 hitSlop={8}
                 style={styles.retryBtn}
@@ -551,11 +583,11 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
 });
 
 export const TypingIndicatorBubble = memo(function TypingIndicatorBubble({
-  user,
+  peer,
   isAr,
   fonts,
 }: {
-  user: MockChatUser;
+  peer: DmParticipantDTO;
   isAr: boolean;
   fonts: { bold: string };
 }) {
@@ -611,7 +643,7 @@ export const TypingIndicatorBubble = memo(function TypingIndicatorBubble({
         { flexDirection: isAr ? 'row-reverse' : 'row' },
       ]}
     >
-      <ChatAvatar uri={user.avatar} initials={user.initials} size={30} fontFamily={fonts.bold} />
+      <ChatAvatar uri={peer.avatar} initials={getInitials(peer.displayName)} size={30} fontFamily={fonts.bold} />
       <View
         style={[
           styles.typingBubble,

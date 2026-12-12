@@ -3,6 +3,7 @@ import { Server, Socket } from 'socket.io';
 import { logger } from '../utils/logger';
 import { lagAudit } from '../utils/lag-audit';
 import { MatchChatGateway } from './match-chat/match-chat.gateway';
+import { DmGateway } from './dm/dm.gateway';
 
 /**
  * WebSocket Event Types
@@ -200,6 +201,7 @@ export class WebSocketService {
 
         this.setupEventHandlers();
         MatchChatGateway.attach(this.io);
+        DmGateway.attach(this.io);
         logger.info('✅ WebSocket server initialized');
 
         return this.io;
@@ -427,9 +429,17 @@ export class WebSocketService {
      */
     /** Join a room and replay the last match payload to that socket only. */
     static handleRoomSubscribe(socket: Socket, room: string): void {
+        if (
+            typeof room !== 'string' ||
+            room.startsWith('dm-') ||
+            room.startsWith('match-chat-')
+        ) {
+            logger.warn(`Blocked unauthorized legacy room subscribe attempt: ${String(room)}`);
+            return;
+        }
         socket.join(room);
         logger.debug(`Socket ${socket.id} joined room: ${room}`);
-        if (typeof room !== 'string' || !room.startsWith('match:')) return;
+        if (!room.startsWith('match:')) return;
         const matchId = Number(room.slice('match:'.length));
         if (!Number.isFinite(matchId)) return;
         const last = this.lastMatchUpdates.get(matchId);

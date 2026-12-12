@@ -49,6 +49,10 @@ export class TokenRevocationService {
         expiresAt: expiresAt.toISOString(),
       });
 
+      void import('./dm/dm.gateway').then(({ DmGateway }) => {
+        DmGateway.disconnectUser(params.userId, 'TOKEN_REVOKED');
+      }).catch(() => undefined);
+
       // Persist to database for audit trail
       await prisma.revokedToken.create({
         data: {
@@ -100,6 +104,10 @@ export class TokenRevocationService {
         reason: params.reason,
         tokensRevoked: revokedCount,
       });
+
+      void import('./dm/dm.gateway').then(({ DmGateway }) => {
+        DmGateway.disconnectUser(params.userId, 'TOKEN_REVOKED');
+      }).catch(() => undefined);
 
       // Persist to database
       await prisma.revokedToken.create({

@@ -1,0 +1,266 @@
+/**
+ * /api/dm — 1:1 Direct Messages REST API.
+ * Thin HTTP layer; business logic and transactions live in services/dm/*.
+ */
+
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import type { ZodType } from 'zod';
+import { DM_CONFIG } from '../config/dm.config';
+import { requireAuth } from '../middleware/clerk.middleware';
+import * as dmService from '../services/dm/dm.service';
+import { DmError, type DmActor } from '../services/dm/dm.types';
+import {
+  aroundMessageParamsSchema,
+  aroundMessagesQuerySchema,
+  batchPresenceBodySchema,
+  conversationIdParamSchema,
+  createConversationSchema,
+  editMessageBodySchema,
+  inboxQuerySchema,
+  messageIdParamSchema,
+  messagesQuerySchema,
+  preferencesBodySchema,
+  reactionBodySchema,
+  reportMessageBodySchema,
+  sendMessageBodySchema,
+  seqWatermarkBodySchema,
+} from '../services/dm/dm.validation';
+import { logger } from '../utils/logger';
+
+const router = Router();
+
+type AuthedDmHandler = (req: Request, res: Response, actor: DmActor) => Promise<unknown>;
+
+function parseOrThrow<T>(schema: ZodType<T>, input: unknown, message: string): T {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    const msg = issue ? `${message}: ${issue.message}` : message;
+    if (msg.includes('mutually exclusive')) {
+      throw new DmError(400, 'DM_INVALID_CURSOR', msg);
+    }
+    if (issue?.path.includes('emoji')) {
+      throw new DmError(400, 'DM_INVALID_REACTION', 'Unsupported reaction emoji');
+    }
+    throw new DmError(400, 'DM_VALIDATION_ERROR', msg);
+  }
+  return result.data;
+}
+
+function handle(fn: AuthedDmHandler) {
+  return async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
+    try {
+      const clerkUserId = req.auth?.userId;
+      if (!clerkUserId) {
+        res.status(401).json({ status: 'ERROR', code: 'UNAUTHORIZED', message: 'Unauthorized' });
+        return;
+      }
+
+      const actor = await dmService.resolveDmActor(clerkUserId);
+      const data = await fn(req, res, actor);
+      if (!res.headersSent) {
+        res.json({ status: 'SUCCESS', data });
+      }
+    } catch (err: unknown) {
+      if (err instanceof DmError) {
+        if (typeof err.retryAfterSec === 'number' && err.retryAfterSec > 0) {
+          res.setHeader('Retry-After', String(err.retryAfterSec));
+          res.setHeader('X-Retry-After', String(err.retryAfterSec));
+        }
+        res.status(err.status).json({
+          status: 'ERROR',
+          code: err.code,
+          message: err.message,
+          ...(err.retryAfterSec !== undefined ? { retryAfterSec: err.retryAfterSec } : {}),
+        });
+        return;
+      }
+
+      logger.error('[dm] request failed', {
+        path: req.originalUrl,
+        err: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({
+        status: 'ERROR',
+        code: 'INTERNAL_ERROR',
+        message: 'Something went wrong',
+      });
+    }
+  };
+}
+
+router.post(
+  '/conversations',
+  requireAuth,
+  handle(async (req, res, actor) => {
+    const body = parseOrThrow(createConversationSchema, req.body, 'Invalid conversation payload');
+    const result = await dmService.createOrGetConversation(actor, body.targetUserId);
+    res.status(result.created ? 201 : 200).json({ status: 'SUCCESS', data: result });
+  }),
+);
+
+router.get(
+  '/conversations',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const query = parseOrThrow(inboxQuerySchema, req.query, 'Invalid inbox query');
+    return dmService.getInbox(actor, {
+      filter: query.filter,
+      cursor: query.cursor,
+      updatedAfter: query.updatedAfter,
+      limit: query.limit ?? (query.updatedAfter ? DM_CONFIG.maxInboxPageSize : DM_CONFIG.defaultInboxPageSize),
+    });
+  }),
+);
+
+router.get(
+  '/conversations/:conversationId',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const conversation = await dmService.getConversation(actor, params.conversationId);
+    return { conversation };
+  }),
+);
+
+router.get(
+  '/conversations/:conversationId/messages',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const query = parseOrThrow(messagesQuerySchema, req.query, 'Invalid messages query');
+    return dmService.getMessages(actor, params.conversationId, {
+      before: query.before,
+      after: query.after,
+      limit: query.limit ?? DM_CONFIG.defaultMessagesPageSize,
+    });
+  }),
+);
+
+router.get(
+  '/conversations/:conversationId/messages/around/:messageId',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(aroundMessageParamsSchema, req.params, 'Invalid quote-jump parameters');
+    const query = parseOrThrow(aroundMessagesQuerySchema, req.query, 'Invalid radius');
+    return dmService.getMessagesAround(
+      actor,
+      params.conversationId,
+      params.messageId,
+      query.radius ?? DM_CONFIG.defaultQuoteJumpRadius,
+    );
+  }),
+);
+
+router.post(
+  '/conversations/:conversationId/messages',
+  requireAuth,
+  handle(async (req, res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const body = parseOrThrow(sendMessageBodySchema, req.body, 'Invalid message payload');
+    const result = await dmService.sendMessage({
+      actor,
+      conversationId: params.conversationId,
+      clientMessageId: body.clientMessageId,
+      rawText: body.text,
+      replyToMessageId: body.replyToMessageId,
+    });
+    res.status(result.deduplicated ? 200 : 201).json({ status: 'SUCCESS', data: result });
+  }),
+);
+
+router.patch(
+  '/messages/:messageId',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(messageIdParamSchema, req.params, 'Invalid messageId');
+    const body = parseOrThrow(editMessageBodySchema, req.body, 'Invalid edit payload');
+    return dmService.editMessage(actor, params.messageId, body.text);
+  }),
+);
+
+router.delete(
+  '/messages/:messageId',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(messageIdParamSchema, req.params, 'Invalid messageId');
+    return dmService.deleteMessage(actor, params.messageId);
+  }),
+);
+
+router.put(
+  '/messages/:messageId/reaction',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(messageIdParamSchema, req.params, 'Invalid messageId');
+    const body = parseOrThrow(reactionBodySchema, req.body, 'Invalid reaction payload');
+    return dmService.toggleReaction(actor, params.messageId, body.emoji);
+  }),
+);
+
+router.post(
+  '/conversations/:conversationId/read',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const body = parseOrThrow(seqWatermarkBodySchema, req.body, 'Invalid read payload');
+    return dmService.markConversationRead(actor, params.conversationId, body.seq);
+  }),
+);
+
+router.post(
+  '/conversations/:conversationId/delivered',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const body = parseOrThrow(seqWatermarkBodySchema, req.body, 'Invalid delivered payload');
+    return dmService.markConversationDelivered(actor, params.conversationId, body.seq);
+  }),
+);
+
+router.patch(
+  '/conversations/:conversationId/preferences',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const body = parseOrThrow(preferencesBodySchema, req.body, 'Invalid preferences payload');
+    return dmService.updatePreferences(actor, params.conversationId, body);
+  }),
+);
+
+router.delete(
+  '/conversations/:conversationId',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    return dmService.deleteConversationForMe(actor, params.conversationId);
+  }),
+);
+
+router.post(
+  '/messages/:messageId/report',
+  requireAuth,
+  handle(async (req, res, actor) => {
+    const params = parseOrThrow(messageIdParamSchema, req.params, 'Invalid messageId');
+    const body = parseOrThrow(reportMessageBodySchema, req.body, 'Invalid report payload');
+    const data = await dmService.reportMessage({
+      actor,
+      messageId: params.messageId,
+      reason: body.reason,
+      additionalInfo: body.additionalInfo,
+      alsoBlock: body.alsoBlock,
+    });
+    res.status(201).json({ status: 'SUCCESS', data });
+  }),
+);
+
+router.post(
+  '/presence/batch',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const body = parseOrThrow(batchPresenceBodySchema, req.body, 'Invalid presence batch payload');
+    return dmService.batchPresence(actor, body.userIds);
+  }),
+);
+
+export default router;

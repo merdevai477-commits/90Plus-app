@@ -267,6 +267,10 @@ router.post('/reports/:id/review', requireAdmin, async (req: Request, res: Respo
             });
 
             await AuditService.logUserSuspended(targetUserId, adminUser.id, reason || report.reason);
+
+            void import('../services/dm/dm.gateway').then(({ DmGateway }) => {
+                DmGateway.disconnectUser(targetUserId, 'BANNED');
+            }).catch(() => undefined);
         }
 
         // Create audit log

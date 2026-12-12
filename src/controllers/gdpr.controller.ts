@@ -373,6 +373,55 @@ async function processDataExport(requestId: string) {
           timestamp: true,
         },
       }),
+
+      // Direct Messages (respecting clearedAtSeq / joinedAtSeq visibility bounds)
+      dmConversations: await (async () => {
+        const memberships = await prisma.dmParticipant.findMany({
+          where: { userId, leftAtSeq: null },
+          include: {
+            conversation: {
+              select: { id: true, type: true, title: true, lastSeq: true, createdAt: true },
+            },
+          },
+        });
+        return Promise.all(
+          memberships.map(async (m) => {
+            const floor = Math.max(m.clearedAtSeq, m.joinedAtSeq - 1);
+            const messages = await prisma.dmMessage.findMany({
+              where: { conversationId: m.conversationId, seq: { gt: floor } },
+              orderBy: { seq: 'asc' },
+              select: {
+                id: true,
+                seq: true,
+                senderId: true,
+                kind: true,
+                text: true,
+                deletedAt: true,
+                editedAt: true,
+                createdAt: true,
+              },
+            });
+            return {
+              conversationId: m.conversation.id,
+              type: m.conversation.type,
+              joinedAtSeq: m.joinedAtSeq,
+              clearedAtSeq: m.clearedAtSeq,
+              muted: m.muted,
+              archived: m.archived,
+              messages: messages.map((msg) => ({
+                id: msg.id,
+                seq: msg.seq,
+                senderId: msg.senderId,
+                kind: msg.kind,
+                text: msg.deletedAt ? '[Deleted]' : msg.text,
+                editedAt: msg.editedAt,
+                deletedAt: msg.deletedAt,
+                createdAt: msg.createdAt,
+              })),
+            };
+          }),
+        );
+      })(),
     };
 
     // Convert to JSON
