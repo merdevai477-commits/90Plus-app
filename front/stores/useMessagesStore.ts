@@ -929,6 +929,7 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
 
   setDraft: (conversationId: string, text: string) => {
     set((s) => {
+      if ((s.draftsByConversation[conversationId] ?? '') === text) return s;
       const next = { ...s.draftsByConversation };
       if (!text) delete next[conversationId];
       else next[conversationId] = text;

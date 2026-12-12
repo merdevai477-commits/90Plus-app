@@ -91,6 +91,7 @@ const QUICK_EMOJIS = ['🔥', '👀', '👏', '⚽', '❤️', '😂', '🏆', '
 const REACTION_BAR_HEIGHT = 50;
 const ACTION_MENU_ESTIMATED_HEIGHT = 196;
 const MAX_MESSAGE_LENGTH = 4000;
+const EMPTY_MESSAGES: ClientDmMessage[] = [];
 
 interface MessageContextState {
   message: ClientDmMessage;
@@ -154,7 +155,7 @@ export default function ChatRoomScreen() {
     s.conversations.find((c) => c.id === conversationId),
   );
   const messages = useMessagesStore(
-    (s) => s.messagesByConversation[conversationId] ?? [],
+    (s) => s.messagesByConversation[conversationId] ?? EMPTY_MESSAGES,
   );
   const hasMoreBefore = useMessagesStore((s) => Boolean(s.hasMoreBeforeByConv[conversationId]));
   const loadingMessages = useMessagesStore((s) => Boolean(s.loadingMessagesByConv[conversationId]));
