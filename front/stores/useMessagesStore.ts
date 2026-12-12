@@ -18,6 +18,7 @@ import {
   type DmReactionDTO,
   type DmReplyRefDTO,
   type DmReportReasonKey,
+  type DmSuggestedUserDTO,
 } from '../services/messagesApi';
 import { ReportService } from '../services/reportService';
 import { getClerkBearerToken, type GetTokenFn } from '../utils/clerkAuthToken';
@@ -234,6 +235,8 @@ const typingExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 interface MessagesStoreState {
   currentUserId: string | null;
   conversations: DmConversationDTO[];
+  suggestedUsers: DmSuggestedUserDTO[];
+  loadingSuggestions: boolean;
   messagesByConversation: Record<string, ClientDmMessage[]>;
   hasMoreBeforeByConv: Record<string, boolean>;
   hasMoreAfterByConv: Record<string, boolean>;
@@ -261,6 +264,7 @@ interface MessagesStoreState {
   // Inbox
   loadInbox: (filter?: DmInboxFilter) => Promise<void>;
   loadMoreInbox: () => Promise<void>;
+  loadSuggestions: () => Promise<void>;
   syncInboxAfterReconnect: () => Promise<void>;
   refreshInboxPresence: () => Promise<void>;
 
@@ -312,6 +316,8 @@ const INITIAL_COUNTS = {
 export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
   currentUserId: null,
   conversations: [],
+  suggestedUsers: [],
+  loadingSuggestions: false,
   messagesByConversation: {},
   hasMoreBeforeByConv: {},
   hasMoreAfterByConv: {},
@@ -631,6 +637,8 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
     set({
       currentUserId: null,
       conversations: [],
+      suggestedUsers: [],
+      loadingSuggestions: false,
       messagesByConversation: {},
       hasMoreBeforeByConv: {},
       hasMoreAfterByConv: {},
@@ -651,6 +659,7 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
     const getToken = activeTokenGetter;
     if (!getToken) return;
     const targetFilter = filter ?? get().activeFilter;
+    if (get().loadingInbox && get().activeFilter === targetFilter) return;
     set({ loadingInbox: true, activeFilter: targetFilter });
     try {
       const res = await MessagesApi.listConversations(getToken, {
@@ -667,6 +676,18 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
       });
     } catch {
       set({ loadingInbox: false });
+    }
+  },
+
+  loadSuggestions: async () => {
+    const getToken = activeTokenGetter;
+    if (!getToken || get().loadingSuggestions) return;
+    set({ loadingSuggestions: true });
+    try {
+      const { users } = await MessagesApi.getSuggestions(getToken, 20);
+      set({ suggestedUsers: users, loadingSuggestions: false });
+    } catch {
+      set({ loadingSuggestions: false });
     }
   },
 

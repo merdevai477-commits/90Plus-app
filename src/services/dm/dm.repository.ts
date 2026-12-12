@@ -1373,6 +1373,114 @@ export async function getDirectConversationParticipantsByPair(
   });
 }
 
+export async function getSuggestedDmUsers(
+  actor: Pick<DmActor, 'id' | 'ageTier'>,
+  limit = 20,
+): Promise<
+  Array<{
+    id: string;
+    username: string;
+    displayName: string;
+    avatar: string | null;
+    bio: string | null;
+    favoriteTeam: string | null;
+    isVerified: boolean;
+    isDeveloper: boolean;
+    badge: FeaturedBadge | null;
+    isOnline: boolean;
+    lastSeenAt: string | null;
+    relation: 'mutual' | 'following' | 'follower';
+  }>
+> {
+  const [follows, blockedSet] = await Promise.all([
+    prisma.follow.findMany({
+      where: {
+        OR: [{ followerId: actor.id }, { followingId: actor.id }],
+      },
+      select: { followerId: true, followingId: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    }),
+    getBlockedPairIds(actor.id),
+  ]);
+
+  const followingSet = new Set<string>();
+  const followerSet = new Set<string>();
+  const orderedIds: string[] = [];
+  const seen = new Set<string>();
+
+  for (const f of follows) {
+    if (f.followerId === actor.id && f.followingId !== actor.id) {
+      followingSet.add(f.followingId);
+      if (!seen.has(f.followingId)) {
+        seen.add(f.followingId);
+        orderedIds.push(f.followingId);
+      }
+    } else if (f.followingId === actor.id && f.followerId !== actor.id) {
+      followerSet.add(f.followerId);
+      if (!seen.has(f.followerId)) {
+        seen.add(f.followerId);
+        orderedIds.push(f.followerId);
+      }
+    }
+  }
+
+  const candidateIds = orderedIds.filter((id) => !blockedSet.has(id));
+  if (candidateIds.length === 0) return [];
+
+  const users = await prisma.user.findMany({
+    where: {
+      id: { in: candidateIds },
+      isDeleted: false,
+      isBanned: false,
+      ...(actor.ageTier ? { ageTier: actor.ageTier } : {}),
+    },
+    select: USER_PROFILE_SELECT,
+  });
+
+  const now = new Date();
+  const eligible = users.filter((u) => !isUserUnavailable(u, now));
+  const userMap = new Map(eligible.map((u) => [u.id, u]));
+
+  // Sort mutuals first, then following, then followers
+  const sortedUsers = candidateIds
+    .map((id) => userMap.get(id))
+    .filter((u): u is UserProfileRow => Boolean(u))
+    .sort((a, b) => {
+      const score = (id: string) =>
+        followingSet.has(id) && followerSet.has(id) ? 3 : followingSet.has(id) ? 2 : 1;
+      return score(b.id) - score(a.id);
+    })
+    .slice(0, limit);
+
+  const ids = sortedUsers.map((u) => u.id);
+  const [badges, onlineFlags] = await Promise.all([
+    loadFeaturedBadges(ids),
+    getOnlineFlags(ids),
+  ]);
+
+  return sortedUsers.map((u) => {
+    const idn = identityFor(u, badges);
+    const isOnline = onlineFlags.get(u.id) ?? false;
+    const isFollowing = followingSet.has(u.id);
+    const isFollower = followerSet.has(u.id);
+    return {
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName?.trim() || u.username,
+      avatar: u.avatar,
+      bio: u.bio,
+      favoriteTeam: u.favoriteTeam,
+      isVerified: idn.isVerified,
+      isDeveloper: idn.isDeveloper,
+      badge: idn.badge,
+      isOnline,
+      lastSeenAt: isOnline ? null : u.dmLastSeenAt ? u.dmLastSeenAt.toISOString() : null,
+      relation: isFollowing && isFollower ? 'mutual' : isFollowing ? 'following' : 'follower',
+    };
+  });
+}
+
 export async function captureReportEvidenceContext(
   actorUserId: string,
   messageId: string,

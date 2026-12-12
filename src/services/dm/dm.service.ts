@@ -26,6 +26,7 @@ import {
   createOrGetDirectConversation,
   editMessageTransactional,
   getConversationByIdForActor,
+  getSuggestedDmUsers,
   insertMessageTransactional,
   listConversationMessages,
   listInboxConversations,
@@ -384,4 +385,9 @@ export async function reportMessage(params: {
 export async function batchPresence(actor: DmActor, userIds: string[]) {
   const presence = await getPresenceBatch(actor.id, userIds);
   return { presence };
+}
+
+export async function getSuggestions(actor: DmActor, limit = 20) {
+  const users = await getSuggestedDmUsers(actor, limit);
+  return { users };
 }

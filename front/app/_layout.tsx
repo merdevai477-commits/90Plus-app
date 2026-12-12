@@ -406,6 +406,10 @@ function WebSocketInitializer({ children }: { children: React.ReactNode }) {
   const { isSignedIn, isLoaded, userId: clerkUserId, getToken } = useAuth();
   const { user } = useUser();
   const queryClient = useQueryClient();
+  const getTokenRef = React.useRef(getToken);
+  useEffect(() => {
+    getTokenRef.current = getToken;
+  }, [getToken]);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -416,7 +420,7 @@ function WebSocketInitializer({ children }: { children: React.ReactNode }) {
     }
 
     if (isSignedIn && user?.id) {
-      void useMessagesStore.getState().initSession(getToken);
+      void useMessagesStore.getState().initSession((opts) => getTokenRef.current(opts));
       let unsubscribers: (() => void)[] = [];
       let wsClient: any = null;
 
@@ -466,7 +470,7 @@ function WebSocketInitializer({ children }: { children: React.ReactNode }) {
         useMessagesStore.getState().disconnectSession();
       };
     }
-  }, [isSignedIn, isLoaded, user?.id, clerkUserId, getToken, queryClient]);
+  }, [isSignedIn, isLoaded, user?.id, clerkUserId, queryClient]);
 
   return <>{children}</>;
 }

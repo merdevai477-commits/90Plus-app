@@ -134,6 +134,21 @@ export interface ClerkSearchUserDTO {
   favoriteTeam: string | null;
 }
 
+export interface DmSuggestedUserDTO {
+  id: string;
+  username: string;
+  displayName: string;
+  avatar: string | null;
+  bio: string | null;
+  favoriteTeam: string | null;
+  isVerified: boolean;
+  isDeveloper: boolean;
+  badge: DmBadgeDTO | null;
+  isOnline: boolean;
+  lastSeenAt: string | null;
+  relation: 'mutual' | 'following' | 'follower';
+}
+
 export class DmApiError extends Error {
   constructor(
     public readonly status: number,
@@ -388,6 +403,13 @@ export const MessagesApi = {
         method: 'POST',
         body: JSON.stringify({ userIds }),
       },
+    );
+  },
+
+  getSuggestions(getToken: GetTokenFn, limit = 20) {
+    return dmRequest<{ users: DmSuggestedUserDTO[] }>(
+      getToken,
+      `/dm/suggestions?limit=${limit}`,
     );
   },
 

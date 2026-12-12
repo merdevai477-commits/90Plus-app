@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -31,12 +31,19 @@ export default function NewMessageScreen() {
   const isAr = language === 'ar';
   const { colors, isDark } = useMessagesTheme();
   const currentUserId = useMessagesStore((s) => s.currentUserId);
+  const suggestedUsers = useMessagesStore((s) => s.suggestedUsers);
+  const loadingSuggestions = useMessagesStore((s) => s.loadingSuggestions);
   const initSession = useMessagesStore((s) => s.initSession);
+  const loadSuggestions = useMessagesStore((s) => s.loadSuggestions);
   const openOrCreateConversation = useMessagesStore((s) => s.openOrCreateConversation);
 
   const [query, setQuery] = useState('');
-  const [users, setUsers] = useState<ClerkSearchUserDTO[]>([]);
+  const [searchUsers, setSearchUsers] = useState<ClerkSearchUserDTO[]>([]);
   const [searching, setSearching] = useState(false);
+  const getTokenRef = useRef(getToken);
+  useEffect(() => {
+    getTokenRef.current = getToken;
+  }, [getToken]);
 
   const fonts = useMemo(
     () => ({
@@ -48,27 +55,28 @@ export default function NewMessageScreen() {
   );
 
   useEffect(() => {
-    if (isSignedIn) {
-      void initSession(getToken);
-    }
-  }, [getToken, initSession, isSignedIn]);
+    if (!isSignedIn) return;
+    void initSession((opts) => getTokenRef.current(opts)).then(() => {
+      void loadSuggestions();
+    });
+  }, [initSession, isSignedIn, loadSuggestions]);
 
   useEffect(() => {
     const q = query.trim();
     if (!isSignedIn || q.length < 2) {
-      setUsers([]);
+      setSearchUsers([]);
       setSearching(false);
       return;
     }
     let cancelled = false;
     setSearching(true);
     const timer = setTimeout(() => {
-      void MessagesApi.searchUsers(getToken, q, 15)
+      void MessagesApi.searchUsers((opts) => getTokenRef.current(opts), q, 15)
         .then((list) => {
-          if (!cancelled) setUsers(list.filter((u) => u.id !== currentUserId));
+          if (!cancelled) setSearchUsers(list.filter((u) => u.id !== currentUserId));
         })
         .catch(() => {
-          if (!cancelled) setUsers([]);
+          if (!cancelled) setSearchUsers([]);
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -78,7 +86,26 @@ export default function NewMessageScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [currentUserId, getToken, isSignedIn, query]);
+  }, [currentUserId, isSignedIn, query]);
+
+  const users = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return suggestedUsers;
+    const localMatches = suggestedUsers.filter(
+      (u) =>
+        u.displayName.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q),
+    );
+    const seen = new Set(localMatches.map((u) => u.id));
+    const merged: Array<ClerkSearchUserDTO & { isOnline?: boolean }> = [...localMatches];
+    for (const s of searchUsers) {
+      if (!seen.has(s.id)) {
+        seen.add(s.id);
+        merged.push(s);
+      }
+    }
+    return merged;
+  }, [query, searchUsers, suggestedUsers]);
 
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
@@ -174,7 +201,7 @@ export default function NewMessageScreen() {
         }}
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
-          searching ? (
+          searching || loadingSuggestions ? (
             <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
           ) : null
         }

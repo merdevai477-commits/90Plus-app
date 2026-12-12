@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -62,6 +62,7 @@ export default function MessagesScreen() {
 
   const currentUserId = useMessagesStore((s) => s.currentUserId);
   const conversations = useMessagesStore((s) => s.conversations);
+  const suggestedUsers = useMessagesStore((s) => s.suggestedUsers);
   const inboxCounts = useMessagesStore((s) => s.inboxCounts);
   const loadingInbox = useMessagesStore((s) => s.loadingInbox);
   const typingByConversation = useMessagesStore((s) => s.typingByConversation);
@@ -69,6 +70,7 @@ export default function MessagesScreen() {
   const initSession = useMessagesStore((s) => s.initSession);
   const loadInbox = useMessagesStore((s) => s.loadInbox);
   const loadMoreInbox = useMessagesStore((s) => s.loadMoreInbox);
+  const loadSuggestions = useMessagesStore((s) => s.loadSuggestions);
   const refreshInboxPresence = useMessagesStore((s) => s.refreshInboxPresence);
   const toggleMute = useMessagesStore((s) => s.toggleMute);
   const toggleArchive = useMessagesStore((s) => s.toggleArchive);
@@ -86,15 +88,21 @@ export default function MessagesScreen() {
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
+  const getTokenRef = useRef(getToken);
+  useEffect(() => {
+    getTokenRef.current = getToken;
+  }, [getToken]);
+
   useFocusEffect(
     useCallback(() => {
       if (!isLoaded || !isSignedIn) return;
-      void initSession(getToken).then(() => {
+      void initSession((opts) => getTokenRef.current(opts)).then(() => {
         void loadInbox(filter).then(() => {
           void refreshInboxPresence();
         });
+        void loadSuggestions();
       });
-    }, [filter, getToken, initSession, isLoaded, isSignedIn, loadInbox, refreshInboxPresence]),
+    }, [filter, initSession, isLoaded, isSignedIn, loadInbox, loadSuggestions, refreshInboxPresence]),
   );
 
   useEffect(() => {
@@ -107,7 +115,7 @@ export default function MessagesScreen() {
     let cancelled = false;
     setSearchingUsers(true);
     const timer = setTimeout(() => {
-      void MessagesApi.searchUsers(getToken, trimmed, 10)
+      void MessagesApi.searchUsers((opts) => getTokenRef.current(opts), trimmed, 10)
         .then((users) => {
           if (!cancelled) {
             setSearchResults(users.filter((u) => u.id !== currentUserId));
@@ -125,7 +133,7 @@ export default function MessagesScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [currentUserId, getToken, isSignedIn, query]);
+  }, [currentUserId, isSignedIn, query]);
 
   const fonts = useMemo(
     () => ({
@@ -165,12 +173,70 @@ export default function MessagesScreen() {
   }, [conversations, currentUserId, filter, query]);
 
   const matchedNewUsers = useMemo(() => {
-    if (query.trim().length < 2) return [];
+    const q = query.trim().toLowerCase();
     const shownUserIds = new Set(
       filtered.map((c) => getPeerParticipant(c, currentUserId).userId).filter(Boolean),
     );
-    return searchResults.filter((u) => !shownUserIds.has(u.id));
-  }, [currentUserId, filtered, query, searchResults]);
+
+    if (!q) {
+      // Show followers & following suggestions when on 'all' filter
+      if (filter !== 'all') return [];
+      return suggestedUsers
+        .filter((u) => !shownUserIds.has(u.id))
+        .slice(0, 12)
+        .map((u) => ({
+          id: u.id,
+          username: u.username,
+          displayName: u.displayName,
+          avatar: u.avatar,
+          bio: u.bio,
+          isVerified: u.isVerified,
+          isDeveloper: u.isDeveloper,
+          favoriteTeam: u.favoriteTeam,
+          badge: u.badge,
+          isOnline: u.isOnline,
+          relation: u.relation,
+        }));
+    }
+
+    // When searching, match both local followers/following (works even for 1 char) + backend /clerk/search results
+    const localSuggested = suggestedUsers
+      .filter(
+        (u) =>
+          !shownUserIds.has(u.id) &&
+          (u.displayName.toLowerCase().includes(q) || u.username.toLowerCase().includes(q)),
+      )
+      .map((u) => ({
+        id: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        avatar: u.avatar,
+        bio: u.bio,
+        isVerified: u.isVerified,
+        isDeveloper: u.isDeveloper,
+        favoriteTeam: u.favoriteTeam,
+        badge: u.badge,
+        isOnline: u.isOnline,
+        relation: u.relation,
+      }));
+
+    const seen = new Set(localSuggested.map((u) => u.id));
+    const combined: Array<
+      ClerkSearchUserDTO & {
+        badge?: { key: string; accent: string } | null;
+        isOnline?: boolean;
+        relation?: 'mutual' | 'following' | 'follower';
+      }
+    > = [...localSuggested];
+
+    for (const u of searchResults) {
+      if (!shownUserIds.has(u.id) && !seen.has(u.id)) {
+        seen.add(u.id);
+        combined.push(u);
+      }
+    }
+    return combined;
+  }, [currentUserId, filter, filtered, query, searchResults, suggestedUsers]);
 
   const handleStartUserChat = useCallback(
     async (user: ClerkSearchUserDTO) => {
@@ -521,10 +587,30 @@ export default function MessagesScreen() {
                   },
                 ]}
               >
-                {isAr ? 'بدء محادثة جديدة' : 'Start a new chat'}
+                {query.trim().length > 0
+                  ? isAr
+                    ? 'بدء محادثة جديدة'
+                    : 'Start a new chat'
+                  : isAr
+                    ? 'اقتراحات للمحادثة'
+                    : 'Suggested to chat'}
               </Text>
               {matchedNewUsers.map((user) => {
                 const displayName = (user.displayName || user.username || 'User').trim();
+                const relationLabel =
+                  user.relation === 'mutual'
+                    ? isAr
+                      ? 'متابعة متبادلة'
+                      : 'Mutual'
+                    : user.relation === 'following'
+                      ? isAr
+                        ? 'تتابعه'
+                        : 'Following'
+                      : user.relation === 'follower'
+                        ? isAr
+                          ? 'يتابعك'
+                          : 'Follows you'
+                        : null;
                 return (
                   <Pressable
                     key={user.id}
@@ -543,7 +629,7 @@ export default function MessagesScreen() {
                       uri={user.avatar}
                       initials={getInitials(displayName)}
                       size={46}
-                      isOnline={false}
+                      isOnline={Boolean(user.isOnline)}
                       ringColor={colors.card}
                       fontFamily={fonts.bold}
                     />
@@ -555,7 +641,7 @@ export default function MessagesScreen() {
                         <ChatUserBadges user={user} isAr={isAr} size={15} />
                       </View>
                       <Text style={[styles.userResultStatus, { fontFamily: fonts.regular, color: colors.muted }]}>
-                        @{user.username}
+                        {relationLabel ? `@${user.username} · ${relationLabel}` : `@${user.username}`}
                       </Text>
                     </View>
                   </Pressable>

@@ -263,4 +263,14 @@ router.post(
   }),
 );
 
+router.get(
+  '/suggestions',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const rawLimit = Number.parseInt(String(req.query.limit ?? '20'), 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 20;
+    return dmService.getSuggestions(actor, limit);
+  }),
+);
+
 export default router;

@@ -197,11 +197,15 @@ export default function ChatRoomScreen() {
   const [initialUnreadCount] = useState(() => conversation?.unreadCount ?? 0);
   const lastTypingSentAt = useRef(0);
   const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const getTokenRef = useRef(getToken);
+  useEffect(() => {
+    getTokenRef.current = getToken;
+  }, [getToken]);
 
   useEffect(() => {
     if (!conversationId || !isLoaded || !isSignedIn) return;
     let active = true;
-    void initSession(getToken).then(() => {
+    void initSession((opts) => getTokenRef.current(opts)).then(() => {
       if (active) void enterRoom(conversationId);
     });
     return () => {
@@ -210,7 +214,7 @@ export default function ChatRoomScreen() {
       dmSocketClient.emitTypingStop(conversationId);
       leaveRoom(conversationId);
     };
-  }, [conversationId, enterRoom, getToken, initSession, isLoaded, isSignedIn, leaveRoom]);
+  }, [conversationId, enterRoom, initSession, isLoaded, isSignedIn, leaveRoom]);
 
   useEffect(() => {
     if (!conversationId) return;
