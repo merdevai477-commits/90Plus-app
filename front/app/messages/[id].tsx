@@ -205,12 +205,9 @@ export default function ChatRoomScreen() {
 
   useEffect(() => {
     if (!conversationId || !isLoaded || !isSignedIn) return;
-    let active = true;
-    void initSession((opts) => getTokenRef.current(opts)).then(() => {
-      if (active) void enterRoom(conversationId);
-    });
+    void initSession((opts) => getTokenRef.current(opts));
+    void enterRoom(conversationId);
     return () => {
-      active = false;
       if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
       dmSocketClient.emitTypingStop(conversationId);
       leaveRoom(conversationId);
@@ -677,6 +674,10 @@ export default function ChatRoomScreen() {
           ref={listRef}
           data={messages}
           keyExtractor={(item) => (item.seq > 0 ? item.id : item.clientMessageId)}
+          initialNumToRender={16}
+          maxToRenderPerBatch={12}
+          windowSize={9}
+          removeClippedSubviews={Platform.OS === 'android'}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           onScroll={handleListScroll}

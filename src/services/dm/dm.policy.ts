@@ -54,22 +54,16 @@ export function assertActorActive(actor: DmActor, now = new Date()): void {
   if (actor.ageTier === 'BLOCKED') {
     throw new DmError(403, 'AGE_TIER_BLOCKED', 'Messaging is unavailable for your age tier');
   }
-  if (actor.ageTier === null) {
-    throw new DmError(403, 'DM_AGE_TIER_UNVERIFIED', 'Age verification is required before using Direct Messages');
-  }
 }
 
 /**
- * Enforces TEEN <-> TEEN and ADULT <-> ADULT isolation.
+ * Enforces TEEN <-> TEEN isolation while allowing legacy (null) and ADULT accounts to message each other.
  */
 export function assertAgeTierCompatible(actorTier: AgeTier | null, peerTier: AgeTier | null): void {
   if (actorTier === 'BLOCKED' || peerTier === 'BLOCKED') {
     throw new DmError(403, 'AGE_TIER_BLOCKED', 'Messaging is unavailable for this account');
   }
-  if (actorTier === null || peerTier === null) {
-    throw new DmError(403, 'DM_AGE_TIER_UNVERIFIED', 'Age verification is required for Direct Messages');
-  }
-  if (actorTier !== peerTier) {
+  if ((actorTier === 'TEEN' || peerTier === 'TEEN') && actorTier !== peerTier) {
     throw new DmError(403, 'DM_AGE_TIER_MISMATCH', 'Direct messaging is restricted between teens and adults');
   }
 }
@@ -100,7 +94,11 @@ export function computeSendCapability(
     if (isUserUnavailable(peer, now)) {
       return { canSend: false, sendDisabledReason: 'TARGET_UNAVAILABLE' };
     }
-    if (!actor.ageTier || !peer?.ageTier || actor.ageTier === 'BLOCKED' || peer.ageTier === 'BLOCKED' || actor.ageTier !== peer.ageTier) {
+    if (
+      actor.ageTier === 'BLOCKED' ||
+      peer?.ageTier === 'BLOCKED' ||
+      ((actor.ageTier === 'TEEN' || peer?.ageTier === 'TEEN') && actor.ageTier !== peer?.ageTier)
+    ) {
       return { canSend: false, sendDisabledReason: 'AGE_TIER_MISMATCH' };
     }
     return { canSend: true, sendDisabledReason: null };

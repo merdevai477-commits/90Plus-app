@@ -85,6 +85,7 @@ export default function MessagesScreen() {
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [filter, setFilter] = useState<FilterKind>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [openingUserId, setOpeningUserId] = useState<string | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [reportTargetId, setReportTargetId] = useState<string | null>(null);
 
@@ -96,13 +97,10 @@ export default function MessagesScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!isLoaded || !isSignedIn) return;
-      void initSession((opts) => getTokenRef.current(opts)).then(() => {
-        void loadInbox(filter).then(() => {
-          void refreshInboxPresence();
-        });
-        void loadSuggestions();
-      });
-    }, [filter, initSession, isLoaded, isSignedIn, loadInbox, loadSuggestions, refreshInboxPresence]),
+      void initSession((opts) => getTokenRef.current(opts));
+      void loadInbox(filter);
+      void loadSuggestions();
+    }, [filter, initSession, isLoaded, isSignedIn, loadInbox, loadSuggestions]),
   );
 
   useEffect(() => {
@@ -240,7 +238,9 @@ export default function MessagesScreen() {
 
   const handleStartUserChat = useCallback(
     async (user: ClerkSearchUserDTO) => {
+      if (openingUserId) return;
       setSelectedId(null);
+      setOpeningUserId(user.id);
       try {
         const conversationId = await openOrCreateConversation(user.id);
         setQuery('');
@@ -255,13 +255,17 @@ export default function MessagesScreen() {
               ? isAr
                 ? 'المراسلة غير متاحة بين الفئات العمرية المختلفة'
                 : 'Messaging is restricted between different age tiers'
-              : isAr
-                ? 'تعذر فتح المحادثة'
-                : 'Failed to start conversation';
+              : err instanceof DmApiError
+                ? err.message
+                : isAr
+                  ? 'تعذر فتح المحادثة'
+                  : 'Failed to start conversation';
         toastManager.showError(isAr ? 'خطأ' : 'Error', msg);
+      } finally {
+        setOpeningUserId(null);
       }
     },
-    [isAr, openOrCreateConversation, router],
+    [isAr, openOrCreateConversation, openingUserId, router],
   );
 
   const selectedConversation = useMemo(
@@ -558,6 +562,9 @@ export default function MessagesScreen() {
         data={filtered}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         onEndReached={() => {
           void loadMoreInbox();
         }}
@@ -644,6 +651,9 @@ export default function MessagesScreen() {
                         {relationLabel ? `@${user.username} · ${relationLabel}` : `@${user.username}`}
                       </Text>
                     </View>
+                    {openingUserId === user.id ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : null}
                   </Pressable>
                 );
               })}
@@ -651,7 +661,7 @@ export default function MessagesScreen() {
           ) : null
         }
         ListEmptyComponent={
-          loadingInbox ? (
+          loadingInbox && conversations.length === 0 ? (
             <View style={styles.empty}>
               <ActivityIndicator color={colors.primary} />
             </View>

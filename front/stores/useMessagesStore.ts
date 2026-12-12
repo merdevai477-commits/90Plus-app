@@ -24,6 +24,7 @@ import { ReportService } from '../services/reportService';
 import { getClerkBearerToken, type GetTokenFn } from '../utils/clerkAuthToken';
 
 const DRAFTS_STORAGE_KEY = '@dm_drafts_v1';
+const UID_STORAGE_KEY = '@dm_uid_v1';
 
 export interface ClientDmMessage extends DmMessageDTO {
   /** Optimistic / server-derived delivery status */
@@ -350,9 +351,20 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
     activeTokenGetter = getToken;
     void get().loadPersistedDrafts();
 
+    // Non-blocking userId resolution: load from AsyncStorage immediately, refresh from API in background
     if (!get().currentUserId) {
-      const uid = await MessagesApi.fetchCurrentBackendUserId(getToken);
-      if (uid) set({ currentUserId: uid });
+      void AsyncStorage.getItem(UID_STORAGE_KEY)
+        .then((cached) => {
+          if (cached && !get().currentUserId) set({ currentUserId: cached });
+        })
+        .catch(() => undefined);
+
+      void MessagesApi.fetchCurrentBackendUserId(getToken).then((uid) => {
+        if (uid) {
+          set({ currentUserId: uid });
+          void AsyncStorage.setItem(UID_STORAGE_KEY, uid).catch(() => undefined);
+        }
+      });
     }
 
     dmSocketClient.connect(getToken, {
@@ -634,6 +646,7 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
     for (const t of typingExpiryTimers.values()) clearTimeout(t);
     typingExpiryTimers.clear();
     void AsyncStorage.removeItem(DRAFTS_STORAGE_KEY).catch(() => undefined);
+    void AsyncStorage.removeItem(UID_STORAGE_KEY).catch(() => undefined);
     set({
       currentUserId: null,
       conversations: [],
@@ -815,16 +828,19 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
     if (!getToken) return;
 
     const existingConv = get().conversations.find((c) => c.id === conversationId);
-    if (!existingConv) {
-      await get().ensureConversationLoaded(conversationId);
+    const hasCachedMsgs = (get().messagesByConversation[conversationId]?.length ?? 0) > 0;
+
+    if (!hasCachedMsgs) {
+      set((s) => ({
+        loadingMessagesByConv: { ...s.loadingMessagesByConv, [conversationId]: true },
+      }));
     }
 
-    set((s) => ({
-      loadingMessagesByConv: { ...s.loadingMessagesByConv, [conversationId]: true },
-    }));
-
     try {
-      const res = await MessagesApi.listMessages(getToken, conversationId, { limit: 30 });
+      const [, res] = await Promise.all([
+        existingConv ? Promise.resolve(existingConv) : get().ensureConversationLoaded(conversationId),
+        MessagesApi.listMessages(getToken, conversationId, { limit: 30 }),
+      ]);
       const msgs: ClientDmMessage[] = res.messages.map((m) => ({ ...m, status: 'sent' }));
 
       set((s) => ({

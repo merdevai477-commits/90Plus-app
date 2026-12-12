@@ -124,7 +124,6 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
 
   return (
     <Animated.View
-      entering={FadeInDown.duration(220).delay(Math.min(index * 35, 180))}
       layout={LinearTransition.springify().damping(18).stiffness(220)}
       style={styles.swipeWrap}
     >

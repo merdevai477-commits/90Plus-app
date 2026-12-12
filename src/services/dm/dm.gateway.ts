@@ -108,7 +108,6 @@ async function loadDmSocketUser(
   if (row.isBanned) return { ok: false, code: 'ACCOUNT_BANNED' };
   if (isUserSuspendedNow(row)) return { ok: false, code: 'ACCOUNT_SUSPENDED' };
   if (row.ageTier === 'BLOCKED') return { ok: false, code: 'AGE_TIER_BLOCKED' };
-  if (row.ageTier === null) return { ok: false, code: 'DM_AGE_TIER_UNVERIFIED' };
 
   return {
     ok: true,

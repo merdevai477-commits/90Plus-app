@@ -94,7 +94,7 @@ describe('DM Validation', () => {
 });
 
 describe('DM Policy (Age Tiers, Blocks, Edit/Delete Windows, Report Mapping)', () => {
-  test('rejects deleted, banned, suspended, blocked-tier, and null-tier actors', () => {
+  test('rejects deleted, banned, suspended, and blocked-tier actors, while allowing legacy null ageTier', () => {
     expect(() => assertActorActive(makeActor({ isDeleted: true }))).toThrow('Account has been deleted');
     expect(() => assertActorActive(makeActor({ isBanned: true }))).toThrow('Account is banned');
     expect(() =>
@@ -109,15 +109,17 @@ describe('DM Policy (Age Tiers, Blocks, Edit/Delete Windows, Report Mapping)', (
       ),
     ).not.toThrow();
     expect(() => assertActorActive(makeActor({ ageTier: 'BLOCKED' }))).toThrow(DmError);
-    expect(() => assertActorActive(makeActor({ ageTier: null }))).toThrow(DmError);
+    expect(() => assertActorActive(makeActor({ ageTier: null }))).not.toThrow();
   });
 
-  test('enforces TEEN<->TEEN and ADULT<->ADULT only', () => {
+  test('enforces TEEN<->TEEN isolation and allows ADULT/null legacy accounts', () => {
     expect(() => assertAgeTierCompatible('TEEN', 'TEEN')).not.toThrow();
     expect(() => assertAgeTierCompatible('ADULT', 'ADULT')).not.toThrow();
+    expect(() => assertAgeTierCompatible('ADULT', null)).not.toThrow();
+    expect(() => assertAgeTierCompatible(null, null)).not.toThrow();
     expect(() => assertAgeTierCompatible('TEEN', 'ADULT')).toThrow(DmError);
     expect(() => assertAgeTierCompatible('ADULT', 'TEEN')).toThrow(DmError);
-    expect(() => assertAgeTierCompatible('ADULT', null)).toThrow(DmError);
+    expect(() => assertAgeTierCompatible('TEEN', null)).toThrow(DmError);
   });
 
   test('computes send capability & write guard for block and age-tier mismatch', () => {

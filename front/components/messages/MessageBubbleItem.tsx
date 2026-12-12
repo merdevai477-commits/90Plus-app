@@ -472,7 +472,6 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
 
   return (
     <Animated.View
-      entering={FadeInUp.duration(200)}
       style={[
         styles.rowWrap,
         {

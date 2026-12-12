@@ -184,6 +184,46 @@ function buildParticipantDTO(
   };
 }
 
+async function loadBlockStateForActor(actorUserId: string): Promise<{
+  blockedSet: Set<string>;
+  relationWith: (peerId: string) => BlockRelation;
+}> {
+  try {
+    const rows = await prisma.$queryRaw<{ blockerId: string; blockedId: string }[]>`
+      SELECT "blockerId", "blockedId"
+      FROM blocks
+      WHERE "blockerId" = ${actorUserId} OR "blockedId" = ${actorUserId}
+    `;
+    const blockedByMeSet = new Set<string>();
+    const blockedMeSet = new Set<string>();
+    const blockedSet = new Set<string>();
+    for (const r of rows) {
+      if (r.blockerId === actorUserId) {
+        blockedByMeSet.add(r.blockedId);
+        blockedSet.add(r.blockedId);
+      } else {
+        blockedMeSet.add(r.blockerId);
+        blockedSet.add(r.blockerId);
+      }
+    }
+    return {
+      blockedSet,
+      relationWith: (peerId: string) => ({
+        blockedByMe: blockedByMeSet.has(peerId),
+        blockedMe: blockedMeSet.has(peerId),
+      }),
+    };
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === '42P01') {
+      return {
+        blockedSet: new Set(),
+        relationWith: () => ({ blockedByMe: false, blockedMe: false }),
+      };
+    }
+    throw err;
+  }
+}
+
 async function computeUnreadCounts(
   rows: Array<{ conversationId: string; lastSeq: number; readUpToSeq: number; clearedAtSeq: number; joinedAtSeq: number }>,
   actorUserId: string,
@@ -197,80 +237,43 @@ async function computeUnreadCounts(
   }
   if (needingCount.length === 0) return unreadMap;
 
-  const counts = await Promise.all(
-    needingCount.map(async (r) => {
-      const floor = Math.max(r.readUpToSeq, r.clearedAtSeq, r.joinedAtSeq - 1);
-      const count = await prisma.dmMessage.count({
-        where: {
-          conversationId: r.conversationId,
-          seq: { gt: floor },
-          OR: [{ senderId: null }, { senderId: { not: actorUserId } }],
-        },
-      });
-      return [r.conversationId, count] as const;
-    }),
-  );
-  for (const [cid, count] of counts) {
-    unreadMap.set(cid, count);
-  }
+  const convIds = needingCount.map((r) => r.conversationId);
+  const grouped = await prisma.$queryRaw<Array<{ conversationId: string; cnt: number }>>`
+    SELECT m."conversationId", COUNT(*)::int AS cnt
+    FROM dm_messages m
+    INNER JOIN dm_participants p
+      ON p."conversationId" = m."conversationId"
+     AND p."userId" = ${actorUserId}
+     AND p."leftAtSeq" IS NULL
+    WHERE m."conversationId" = ANY(${convIds}::text[])
+      AND m.seq > GREATEST(p."readUpToSeq", p."clearedAtSeq", p."joinedAtSeq" - 1)
+      AND (m."senderId" IS NULL OR m."senderId" <> ${actorUserId})
+    GROUP BY m."conversationId"
+  `;
+
+  for (const cid of convIds) unreadMap.set(cid, 0);
+  for (const g of grouped) unreadMap.set(g.conversationId, g.cnt);
   return unreadMap;
 }
 
 async function hydrateConversations(
   conversations: ConversationWithParticipants[],
   actor: Pick<DmActor, 'id' | 'ageTier'>,
-  blockedSet?: Set<string>,
+  preloadedBlockedSet?: Set<string>,
 ): Promise<DmConversationDTO[]> {
   if (conversations.length === 0) return [];
 
   const allUserIds: string[] = [];
+  const convIdsNeedingLastMsg: string[] = [];
   for (const c of conversations) {
     for (const p of c.participants) {
       if (p.userId) allUserIds.push(p.userId);
     }
+    const me = c.participants.find((p) => p.userId === actor.id);
+    if (me && c.lastSeq > 0 && c.lastSeq > me.clearedAtSeq && c.lastSeq >= me.joinedAtSeq) {
+      convIdsNeedingLastMsg.push(c.id);
+    }
   }
-
-  const [badges, onlineFlags, blockedPairs, blockRelations] = await Promise.all([
-    loadFeaturedBadges(allUserIds),
-    getOnlineFlags(allUserIds),
-    blockedSet ? Promise.resolve(blockedSet) : getBlockedPairIds(actor.id),
-    Promise.all(
-      conversations.map(async (c) => {
-        if (c.type !== 'DIRECT') return [c.id, { blockedByMe: false, blockedMe: false }] as const;
-        const peer = c.participants.find((p) => p.userId && p.userId !== actor.id);
-        if (!peer?.userId) return [c.id, { blockedByMe: false, blockedMe: false }] as const;
-        const rel = await getBlockRelation(actor.id, peer.userId);
-        return [c.id, rel] as const;
-      }),
-    ),
-  ]);
-
-  const blockRelMap = new Map<string, BlockRelation>(blockRelations);
-
-  // Fetch latest visible message for each conversation where lastSeq > clearedAtSeq
-  const latestMessages = await Promise.all(
-    conversations.map(async (c) => {
-      const me = c.participants.find((p) => p.userId === actor.id);
-      if (!me || c.lastSeq === 0 || c.lastSeq <= me.clearedAtSeq || c.lastSeq < me.joinedAtSeq) {
-        return [c.id, null] as const;
-      }
-      const msg = await prisma.dmMessage.findFirst({
-        where: { conversationId: c.id, seq: c.lastSeq },
-        select: {
-          id: true,
-          seq: true,
-          kind: true,
-          senderId: true,
-          text: true,
-          editedAt: true,
-          deletedAt: true,
-          createdAt: true,
-        },
-      });
-      return [c.id, msg] as const;
-    }),
-  );
-  const latestMsgMap = new Map(latestMessages);
 
   const unreadRows = conversations
     .map((c) => {
@@ -287,7 +290,36 @@ async function hydrateConversations(
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  const unreadMap = await computeUnreadCounts(unreadRows, actor.id);
+  const [badges, onlineFlags, blockState, latestMsgRows, unreadMap] = await Promise.all([
+    loadFeaturedBadges(allUserIds),
+    getOnlineFlags(allUserIds),
+    loadBlockStateForActor(actor.id),
+    convIdsNeedingLastMsg.length > 0
+      ? prisma.$queryRaw<
+          Array<{
+            id: string;
+            conversationId: string;
+            seq: number;
+            kind: 'TEXT' | 'SYSTEM';
+            senderId: string | null;
+            text: string;
+            editedAt: Date | null;
+            deletedAt: Date | null;
+            createdAt: Date;
+          }>
+        >`
+          SELECT m.id, m."conversationId", m.seq, m.kind, m."senderId", m.text, m."editedAt", m."deletedAt", m."createdAt"
+          FROM dm_messages m
+          INNER JOIN dm_conversations c
+            ON c.id = m."conversationId" AND m.seq = c."lastSeq"
+          WHERE m."conversationId" = ANY(${convIdsNeedingLastMsg}::text[])
+        `
+      : Promise.resolve([]),
+    computeUnreadCounts(unreadRows, actor.id),
+  ]);
+
+  const blockedPairs = preloadedBlockedSet ?? blockState.blockedSet;
+  const latestMsgMap = new Map(latestMsgRows.map((m) => [m.conversationId, m]));
   const now = new Date();
 
   return conversations
@@ -295,7 +327,8 @@ async function hydrateConversations(
       const me = c.participants.find((p) => p.userId === actor.id);
       if (!me) return null;
 
-      const blockStatus = blockRelMap.get(c.id) ?? { blockedByMe: false, blockedMe: false };
+      const peer = c.type === 'DIRECT' ? c.participants.find((p) => p.userId && p.userId !== actor.id) : undefined;
+      const blockStatus = peer?.userId ? blockState.relationWith(peer.userId) : { blockedByMe: false, blockedMe: false };
       const isBlockedPair =
         blockStatus.blockedByMe ||
         blockStatus.blockedMe ||
@@ -1345,10 +1378,11 @@ export async function getActiveMembershipForSocket(
   const peerAgeTierValid =
     conv.type === 'DIRECT'
       ? Boolean(
-          me?.user?.ageTier &&
-            peer?.user?.ageTier &&
+          me?.user &&
+            peer?.user &&
             me.user.ageTier !== 'BLOCKED' &&
-            peer.user.ageTier === me.user.ageTier &&
+            peer.user.ageTier !== 'BLOCKED' &&
+            !((me.user.ageTier === 'TEEN' || peer.user.ageTier === 'TEEN') && me.user.ageTier !== peer.user.ageTier) &&
             !isUserUnavailable(peer.user),
         )
       : false;
@@ -1433,7 +1467,9 @@ export async function getSuggestedDmUsers(
       id: { in: candidateIds },
       isDeleted: false,
       isBanned: false,
-      ...(actor.ageTier ? { ageTier: actor.ageTier } : {}),
+      ...(actor.ageTier === 'TEEN'
+        ? { ageTier: 'TEEN' }
+        : { OR: [{ ageTier: 'ADULT' }, { ageTier: null }] }),
     },
     select: USER_PROFILE_SELECT,
   });

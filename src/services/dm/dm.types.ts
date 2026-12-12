@@ -167,7 +167,7 @@ export interface DmSocketUser {
   clerkUserId: string;
   username: string;
   displayName: string | null;
-  ageTier: AgeTier;
+  ageTier: AgeTier | null;
 }
 
 export type DmSocketAck<T = unknown> =
