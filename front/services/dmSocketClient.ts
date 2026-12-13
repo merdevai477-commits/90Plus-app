@@ -9,7 +9,14 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import { getWsUrl } from '../config/api.config';
 import { getClerkBearerToken, type GetTokenFn } from '../utils/clerkAuthToken';
-import type { DmMessageDTO, DmPresenceDTO, DmReactionDTO } from './messagesApi';
+import type {
+  DmGroupSettingsDTO,
+  DmMessageDTO,
+  DmParticipantDTO,
+  DmParticipantRole,
+  DmPresenceDTO,
+  DmReactionDTO,
+} from './messagesApi';
 
 export interface DmSocketHandlers {
   onConnect?: () => void;
@@ -72,7 +79,31 @@ export interface DmSocketHandlers {
       archived?: boolean;
       clearedAtSeq?: number;
       blockStateChanged?: boolean;
+      title?: string | null;
+      avatar?: string | null;
+      description?: string | null;
+      groupSettings?: DmGroupSettingsDTO;
+      inviteCode?: string | null;
+      groupCreated?: boolean;
     };
+  }) => void;
+  onParticipantJoined?: (payload: {
+    conversationId: string;
+    actorUserId: string;
+    participants: DmParticipantDTO[];
+    memberCount: number;
+  }) => void;
+  onParticipantLeft?: (payload: {
+    conversationId: string;
+    actorUserId: string;
+    targetUserId: string;
+    memberCount: number;
+  }) => void;
+  onParticipantRoleChanged?: (payload: {
+    conversationId: string;
+    actorUserId: string;
+    targetUserId: string;
+    role: DmParticipantRole;
   }) => void;
   onSessionRevoked?: (payload: { reason: string }) => void;
 }
@@ -135,6 +166,9 @@ class DmSocketClient {
     this.socket.on('dm:typing', (p) => this.handlers.onTyping?.(p));
     this.socket.on('dm:presence', (p) => this.handlers.onPresence?.(p));
     this.socket.on('dm:conversation:updated', (p) => this.handlers.onConversationUpdated?.(p));
+    this.socket.on('dm:participant:joined', (p) => this.handlers.onParticipantJoined?.(p));
+    this.socket.on('dm:participant:left', (p) => this.handlers.onParticipantLeft?.(p));
+    this.socket.on('dm:participant:role_changed', (p) => this.handlers.onParticipantRoleChanged?.(p));
     this.socket.on('dm:session:revoked', (p) => {
       this.handlers.onSessionRevoked?.(p);
       this.disconnect();

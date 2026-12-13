@@ -1,4 +1,10 @@
-import type { AgeTier, DmConversationType, DmMessageKind, DmParticipantRole } from '@prisma/client';
+import type {
+  AgeTier,
+  DmConversationType,
+  DmGroupPermissionMode,
+  DmMessageKind,
+  DmParticipantRole,
+} from '@prisma/client';
 import type { PublicIdentity } from '../elite-badge.service';
 
 export type DmErrorCode =
@@ -29,6 +35,10 @@ export type DmErrorCode =
   | 'DM_ALREADY_REPORTED'
   | 'DM_RATE_LIMITED'
   | 'DM_DUPLICATE_FLOOD'
+  | 'DM_GROUP_FULL'
+  | 'DM_GROUP_ADMIN_LIMIT'
+  | 'DM_INVITE_INVALID'
+  | 'DM_INVITE_DISABLED'
   | 'INTERNAL_ERROR';
 
 export class DmError extends Error {
@@ -116,19 +126,38 @@ export interface DmLastMessageDTO {
   seq: number;
   kind: DmMessageKind;
   senderId: string | null;
+  senderName: string | null;
   text: string | null;
   deleted: boolean;
   edited: boolean;
   createdAt: string;
 }
 
-export type DmSendDisabledReason = 'BLOCKED' | 'AGE_TIER_MISMATCH' | 'TARGET_UNAVAILABLE' | null;
+export type DmSendDisabledReason =
+  | 'BLOCKED'
+  | 'AGE_TIER_MISMATCH'
+  | 'TARGET_UNAVAILABLE'
+  | 'ADMINS_ONLY'
+  | null;
+
+export interface DmGroupSettingsDTO {
+  addMembersMode: DmGroupPermissionMode;
+  editInfoMode: DmGroupPermissionMode;
+  sendMode: DmGroupPermissionMode;
+  inviteEnabled: boolean;
+}
 
 export interface DmConversationDTO {
   id: string;
   type: DmConversationType;
   title: string | null;
   avatar: string | null;
+  description: string | null;
+  ownerId: string | null;
+  maxMembers: number;
+  memberCount: number;
+  inviteCode: string | null;
+  groupSettings: DmGroupSettingsDTO | null;
   lastSeq: number;
   lastMessageAt: string | null;
   lastMessage: DmLastMessageDTO | null;
@@ -194,6 +223,9 @@ export const DM_SOCKET_EVENTS = {
   typing: 'dm:typing',
   presence: 'dm:presence',
   conversationUpdated: 'dm:conversation:updated',
+  participantJoined: 'dm:participant:joined',
+  participantLeft: 'dm:participant:left',
+  participantRoleChanged: 'dm:participant:role_changed',
   sessionRevoked: 'dm:session:revoked',
   error: 'dm:error',
 } as const;

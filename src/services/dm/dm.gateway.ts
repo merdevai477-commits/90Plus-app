@@ -29,7 +29,9 @@ import {
   DM_SOCKET_EVENTS,
   DmError,
   type DmErrorCode,
+  type DmGroupSettingsDTO,
   type DmMessageDTO,
+  type DmParticipantDTO,
   type DmReactionDTO,
   type DmSocketAck,
   type DmSocketUser,
@@ -651,6 +653,12 @@ export class DmGateway {
       archived?: boolean;
       clearedAtSeq?: number;
       blockStateChanged?: boolean;
+      title?: string | null;
+      avatar?: string | null;
+      description?: string | null;
+      groupSettings?: DmGroupSettingsDTO;
+      inviteCode?: string | null;
+      groupCreated?: boolean;
     };
   }): void {
     if (!this.nsp || params.targetUserIds.length === 0) return;
@@ -658,6 +666,66 @@ export class DmGateway {
       conversationId: params.conversationId,
       actorUserId: params.actorUserId,
       changes: params.changes,
+    });
+  }
+
+  static emitParticipantJoined(params: {
+    conversationId: string;
+    actorUserId: string;
+    targetUserIds: string[];
+    participants: DmParticipantDTO[];
+    memberCount: number;
+  }): void {
+    if (!this.nsp) return;
+    const rooms = [
+      dmConvRoom(params.conversationId),
+      ...params.targetUserIds.map(dmUserRoom),
+    ];
+    this.nsp.to(rooms).emit(DM_SOCKET_EVENTS.participantJoined, {
+      conversationId: params.conversationId,
+      actorUserId: params.actorUserId,
+      participants: params.participants,
+      memberCount: params.memberCount,
+    });
+  }
+
+  static emitParticipantLeft(params: {
+    conversationId: string;
+    actorUserId: string;
+    targetUserId: string;
+    targetUserIds: string[];
+    memberCount: number;
+  }): void {
+    if (!this.nsp) return;
+    const rooms = [
+      dmConvRoom(params.conversationId),
+      ...params.targetUserIds.map(dmUserRoom),
+    ];
+    this.nsp.to(rooms).emit(DM_SOCKET_EVENTS.participantLeft, {
+      conversationId: params.conversationId,
+      actorUserId: params.actorUserId,
+      targetUserId: params.targetUserId,
+      memberCount: params.memberCount,
+    });
+  }
+
+  static emitParticipantRoleChanged(params: {
+    conversationId: string;
+    actorUserId: string;
+    targetUserId: string;
+    role: 'OWNER' | 'ADMIN' | 'MEMBER';
+    targetUserIds: string[];
+  }): void {
+    if (!this.nsp) return;
+    const rooms = [
+      dmConvRoom(params.conversationId),
+      ...params.targetUserIds.map(dmUserRoom),
+    ];
+    this.nsp.to(rooms).emit(DM_SOCKET_EVENTS.participantRoleChanged, {
+      conversationId: params.conversationId,
+      actorUserId: params.actorUserId,
+      targetUserId: params.targetUserId,
+      role: params.role,
     });
   }
 

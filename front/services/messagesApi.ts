@@ -9,10 +9,28 @@ import { fetchWithClerkAuth, type GetTokenFn } from '../utils/clerkAuthToken';
 export type DmConversationType = 'DIRECT' | 'GROUP';
 export type DmMessageKind = 'TEXT' | 'SYSTEM';
 export type DmParticipantRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type DmGroupPermissionMode = 'ADMINS_ONLY' | 'EVERYONE';
 export type DmInboxFilter = 'all' | 'unread' | 'archived' | 'blocked';
-export type DmSendDisabledReason = 'BLOCKED' | 'AGE_TIER_MISMATCH' | 'TARGET_UNAVAILABLE' | null;
+export type DmSendDisabledReason = 'BLOCKED' | 'AGE_TIER_MISMATCH' | 'TARGET_UNAVAILABLE' | 'ADMINS_ONLY' | null;
 export type DmReportReasonKey = 'harassment' | 'spam' | 'impersonation' | 'scam';
 export type DmMessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+
+export interface DmGroupSettingsDTO {
+  addMembersMode: DmGroupPermissionMode;
+  editInfoMode: DmGroupPermissionMode;
+  sendMode: DmGroupPermissionMode;
+  inviteEnabled: boolean;
+}
+
+export interface DmGroupInvitePreviewDTO {
+  conversationId: string;
+  title: string;
+  avatar: string | null;
+  description: string | null;
+  memberCount: number;
+  maxMembers: number;
+  alreadyMember: boolean;
+}
 
 export interface DmBadgeDTO {
   key: string;
@@ -77,6 +95,7 @@ export interface DmLastMessageDTO {
   seq: number;
   kind: DmMessageKind;
   senderId: string | null;
+  senderName?: string | null;
   text: string | null;
   deleted: boolean;
   edited: boolean;
@@ -88,6 +107,12 @@ export interface DmConversationDTO {
   type: DmConversationType;
   title: string | null;
   avatar: string | null;
+  description?: string | null;
+  ownerId?: string | null;
+  maxMembers?: number;
+  memberCount?: number;
+  inviteCode?: string | null;
+  groupSettings?: DmGroupSettingsDTO | null;
   lastSeq: number;
   lastMessageAt: string | null;
   lastMessage: DmLastMessageDTO | null;
@@ -410,6 +435,143 @@ export const MessagesApi = {
     return dmRequest<{ users: DmSuggestedUserDTO[] }>(
       getToken,
       `/dm/suggestions?limit=${limit}`,
+    );
+  },
+
+  createGroup(
+    getToken: GetTokenFn,
+    body: { title: string; description?: string; memberIds: string[] },
+  ) {
+    return dmRequest<{ conversation: DmConversationDTO }>(
+      getToken,
+      '/dm/conversations/group',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+  },
+
+  updateGroup(
+    getToken: GetTokenFn,
+    conversationId: string,
+    updates: {
+      title?: string;
+      description?: string | null;
+      avatar?: string | null;
+      addMembersMode?: DmGroupPermissionMode;
+      editInfoMode?: DmGroupPermissionMode;
+      sendMode?: DmGroupPermissionMode;
+      inviteEnabled?: boolean;
+    },
+  ) {
+    return dmRequest<{ conversation: DmConversationDTO }>(
+      getToken,
+      `/dm/conversations/${encodeURIComponent(conversationId)}/group`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      },
+    );
+  },
+
+  async uploadGroupAvatar(
+    getToken: GetTokenFn,
+    conversationId: string,
+    file: { uri: string; name?: string; type?: string },
+  ): Promise<{ conversation: DmConversationDTO }> {
+    const formData = new FormData();
+    formData.append('avatar', {
+      uri: file.uri,
+      name: file.name || 'group-avatar.jpg',
+      type: file.type || 'image/jpeg',
+    } as any);
+
+    const url = `${getApiUrl()}/dm/conversations/${encodeURIComponent(conversationId)}/group/avatar`;
+    const response = await fetchWithClerkAuth(getToken, url, {
+      method: 'POST',
+      body: formData,
+    });
+    if (!response) {
+      throw new DmApiError(401, 'UNAUTHORIZED', 'Authentication token unavailable');
+    }
+    const json = await response.json().catch(() => null);
+    if (!response.ok || json?.status === 'ERROR') {
+      throw new DmApiError(
+        response.status,
+        typeof json?.code === 'string' ? json.code : 'INTERNAL_ERROR',
+        typeof json?.message === 'string' ? json.message : `Upload failed (${response.status})`,
+      );
+    }
+    return json.data as { conversation: DmConversationDTO };
+  },
+
+  addGroupParticipants(getToken: GetTokenFn, conversationId: string, userIds: string[]) {
+    return dmRequest<{ addedUserIds: string[]; conversation: DmConversationDTO }>(
+      getToken,
+      `/dm/conversations/${encodeURIComponent(conversationId)}/participants`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ userIds }),
+      },
+    );
+  },
+
+  removeOrLeaveGroup(getToken: GetTokenFn, conversationId: string, userId: string) {
+    return dmRequest<{ removedUserId: string; isLeave: boolean }>(
+      getToken,
+      `/dm/conversations/${encodeURIComponent(conversationId)}/participants/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  updateGroupRole(
+    getToken: GetTokenFn,
+    conversationId: string,
+    userId: string,
+    role: 'ADMIN' | 'MEMBER',
+  ) {
+    return dmRequest<{ targetUserId: string; role: 'ADMIN' | 'MEMBER' }>(
+      getToken,
+      `/dm/conversations/${encodeURIComponent(conversationId)}/participants/${encodeURIComponent(userId)}/role`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ role }),
+      },
+    );
+  },
+
+  generateGroupInviteLink(getToken: GetTokenFn, conversationId: string, regenerate = false) {
+    return dmRequest<{ inviteCode: string; inviteUrl: string; inviteEnabled: boolean }>(
+      getToken,
+      `/dm/conversations/${encodeURIComponent(conversationId)}/invite-link`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ regenerate }),
+      },
+    );
+  },
+
+  disableGroupInviteLink(getToken: GetTokenFn, conversationId: string) {
+    return dmRequest<{ inviteEnabled: boolean }>(
+      getToken,
+      `/dm/conversations/${encodeURIComponent(conversationId)}/invite-link`,
+      { method: 'DELETE' },
+    );
+  },
+
+  previewGroupInvite(getToken: GetTokenFn, inviteCode: string) {
+    return dmRequest<DmGroupInvitePreviewDTO>(
+      getToken,
+      `/dm/invites/${encodeURIComponent(inviteCode)}`,
+    );
+  },
+
+  joinGroupByInvite(getToken: GetTokenFn, inviteCode: string) {
+    return dmRequest<{ alreadyMember: boolean; conversation: DmConversationDTO }>(
+      getToken,
+      `/dm/invites/${encodeURIComponent(inviteCode)}/join`,
+      { method: 'POST' },
     );
   },
 

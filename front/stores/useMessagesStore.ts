@@ -11,6 +11,7 @@ import {
   DmApiError,
   MessagesApi,
   type DmConversationDTO,
+  type DmGroupPermissionMode,
   type DmInboxFilter,
   type DmMessageDTO,
   type DmMessageStatus,
@@ -207,6 +208,13 @@ function sortConversations(list: DmConversationDTO[]): DmConversationDTO[] {
   });
 }
 
+function upsertConversation(
+  list: DmConversationDTO[],
+  conv: DmConversationDTO,
+): DmConversationDTO[] {
+  return [conv, ...list.filter((c) => c.id !== conv.id)];
+}
+
 function mergeMessages(existing: ClientDmMessage[], incoming: ClientDmMessage[]): ClientDmMessage[] {
   const byKey = new Map<string, ClientDmMessage>();
   for (const m of existing) {
@@ -299,6 +307,34 @@ interface MessagesStoreState {
     alsoBlock: boolean,
     targetMessageId?: string,
   ) => Promise<void>;
+
+  // Group Chat Actions
+  createGroupConversation: (title: string, memberIds: string[], description?: string) => Promise<string>;
+  updateGroupSettings: (
+    conversationId: string,
+    updates: {
+      title?: string;
+      description?: string | null;
+      avatar?: string | null;
+      addMembersMode?: DmGroupPermissionMode;
+      editInfoMode?: DmGroupPermissionMode;
+      sendMode?: DmGroupPermissionMode;
+      inviteEnabled?: boolean;
+    },
+  ) => Promise<DmConversationDTO>;
+  uploadGroupAvatar: (
+    conversationId: string,
+    file: { uri: string; name?: string; type?: string },
+  ) => Promise<DmConversationDTO>;
+  addGroupParticipants: (conversationId: string, userIds: string[]) => Promise<string[]>;
+  removeOrLeaveGroup: (conversationId: string, userId: string) => Promise<{ isLeave: boolean }>;
+  updateGroupRole: (conversationId: string, userId: string, role: 'ADMIN' | 'MEMBER') => Promise<void>;
+  generateGroupInviteLink: (
+    conversationId: string,
+    regenerate?: boolean,
+  ) => Promise<{ inviteCode: string; inviteUrl: string; inviteEnabled: boolean }>;
+  disableGroupInviteLink: (conversationId: string) => Promise<void>;
+  joinGroupByInvite: (inviteCode: string) => Promise<string>;
 }
 
 function requireGetter(): GetTokenFn {
@@ -608,7 +644,7 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
       },
 
       onConversationUpdated: ({ conversationId, changes }) => {
-        if (changes.blockStateChanged) {
+        if (changes.blockStateChanged || changes.groupCreated) {
           void get().ensureConversationLoaded(conversationId);
           return;
         }
@@ -616,8 +652,28 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
           conversations: s.conversations
             .map((c) => {
               if (c.id !== conversationId) return c;
+              const nextSettings = changes.groupSettings ?? c.groupSettings;
+              const nextRole = c.myState.role;
+              const nextCanSend =
+                c.type === 'GROUP' && nextSettings?.sendMode === 'ADMINS_ONLY'
+                  ? nextRole === 'OWNER' || nextRole === 'ADMIN'
+                  : c.canSend;
+              const nextReason =
+                c.type === 'GROUP' && nextSettings?.sendMode === 'ADMINS_ONLY' && !nextCanSend
+                  ? 'ADMINS_ONLY'
+                  : c.type === 'GROUP' && nextSettings?.sendMode === 'EVERYONE' && c.sendDisabledReason === 'ADMINS_ONLY'
+                    ? null
+                    : c.sendDisabledReason;
+
               return {
                 ...c,
+                ...(changes.title !== undefined ? { title: changes.title } : {}),
+                ...(changes.avatar !== undefined ? { avatar: changes.avatar } : {}),
+                ...(changes.description !== undefined ? { description: changes.description } : {}),
+                ...(changes.groupSettings !== undefined ? { groupSettings: changes.groupSettings } : {}),
+                ...(changes.inviteCode !== undefined ? { inviteCode: changes.inviteCode } : {}),
+                canSend: nextCanSend,
+                sendDisabledReason: nextReason,
                 myState: {
                   ...c.myState,
                   ...(changes.muted !== undefined ? { muted: changes.muted } : {}),
@@ -627,6 +683,78 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
               };
             })
             .filter((c) => !(c.id === conversationId && changes.clearedAtSeq !== undefined && c.lastSeq <= changes.clearedAtSeq)),
+        }));
+      },
+
+      onParticipantJoined: ({ conversationId, participants, memberCount }) => {
+        const exists = get().conversations.some((c) => c.id === conversationId);
+        if (!exists) {
+          void get().ensureConversationLoaded(conversationId);
+          return;
+        }
+        set((s) => ({
+          conversations: s.conversations.map((c) => {
+            if (c.id !== conversationId) return c;
+            const existingIds = new Set(c.participants.map((p) => p.userId));
+            const merged = [...c.participants, ...participants.filter((p) => !existingIds.has(p.userId))];
+            return { ...c, participants: merged, memberCount };
+          }),
+        }));
+      },
+
+      onParticipantLeft: ({ conversationId, targetUserId, memberCount }) => {
+        const myId = get().currentUserId;
+        if (myId && targetUserId === myId) {
+          set((s) => {
+            const nextMsgs = { ...s.messagesByConversation };
+            delete nextMsgs[conversationId];
+            return {
+              conversations: s.conversations.filter((c) => c.id !== conversationId),
+              messagesByConversation: nextMsgs,
+            };
+          });
+          return;
+        }
+        set((s) => ({
+          conversations: s.conversations.map((c) =>
+            c.id !== conversationId
+              ? c
+              : {
+                  ...c,
+                  memberCount,
+                  participants: c.participants.filter((p) => p.userId !== targetUserId),
+                },
+          ),
+        }));
+      },
+
+      onParticipantRoleChanged: ({ conversationId, targetUserId, role }) => {
+        const myId = get().currentUserId;
+        set((s) => ({
+          conversations: s.conversations.map((c) => {
+            if (c.id !== conversationId) return c;
+            const isMe = myId === targetUserId;
+            const nextMyRole = isMe ? role : c.myState.role;
+            const sendMode = c.groupSettings?.sendMode;
+            const nextCanSend =
+              c.type === 'GROUP' && sendMode === 'ADMINS_ONLY'
+                ? nextMyRole === 'OWNER' || nextMyRole === 'ADMIN'
+                : c.canSend;
+            const nextReason =
+              c.type === 'GROUP' && sendMode === 'ADMINS_ONLY'
+                ? nextCanSend
+                  ? null
+                  : 'ADMINS_ONLY'
+                : c.sendDisabledReason;
+
+            return {
+              ...c,
+              canSend: nextCanSend,
+              sendDisabledReason: nextReason,
+              myState: isMe ? { ...c.myState, role } : c.myState,
+              participants: c.participants.map((p) => (p.userId === targetUserId ? { ...p, role } : p)),
+            };
+          }),
         }));
       },
 
@@ -1268,5 +1396,116 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
       await BlockService.blockUser(peer.userId, token);
       await get().ensureConversationLoaded(conversationId);
     }
+  },
+
+  createGroupConversation: async (title, memberIds, description) => {
+    const getToken = requireGetter();
+    const { conversation } = await MessagesApi.createGroup(getToken, {
+      title,
+      memberIds,
+      ...(description ? { description } : {}),
+    });
+    set((s) => ({
+      conversations: sortConversations(upsertConversation(s.conversations, conversation)),
+    }));
+    return conversation.id;
+  },
+
+  updateGroupSettings: async (conversationId, updates) => {
+    const getToken = requireGetter();
+    const { conversation } = await MessagesApi.updateGroup(getToken, conversationId, updates);
+    set((s) => ({
+      conversations: sortConversations(upsertConversation(s.conversations, conversation)),
+    }));
+    return conversation;
+  },
+
+  uploadGroupAvatar: async (conversationId, file) => {
+    const getToken = requireGetter();
+    const { conversation } = await MessagesApi.uploadGroupAvatar(getToken, conversationId, file);
+    set((s) => ({
+      conversations: sortConversations(upsertConversation(s.conversations, conversation)),
+    }));
+    return conversation;
+  },
+
+  addGroupParticipants: async (conversationId, userIds) => {
+    const getToken = requireGetter();
+    const { addedUserIds, conversation } = await MessagesApi.addGroupParticipants(
+      getToken,
+      conversationId,
+      userIds,
+    );
+    set((s) => ({
+      conversations: sortConversations(upsertConversation(s.conversations, conversation)),
+    }));
+    return addedUserIds;
+  },
+
+  removeOrLeaveGroup: async (conversationId, userId) => {
+    const getToken = requireGetter();
+    const res = await MessagesApi.removeOrLeaveGroup(getToken, conversationId, userId);
+    if (res.isLeave) {
+      set((s) => {
+        const nextMsgs = { ...s.messagesByConversation };
+        delete nextMsgs[conversationId];
+        return {
+          conversations: s.conversations.filter((c) => c.id !== conversationId),
+          messagesByConversation: nextMsgs,
+        };
+      });
+    } else {
+      await get().ensureConversationLoaded(conversationId);
+    }
+    return { isLeave: res.isLeave };
+  },
+
+  updateGroupRole: async (conversationId, userId, role) => {
+    const getToken = requireGetter();
+    await MessagesApi.updateGroupRole(getToken, conversationId, userId, role);
+    await get().ensureConversationLoaded(conversationId);
+  },
+
+  generateGroupInviteLink: async (conversationId, regenerate = false) => {
+    const getToken = requireGetter();
+    const res = await MessagesApi.generateGroupInviteLink(getToken, conversationId, regenerate);
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id !== conversationId
+          ? c
+          : {
+              ...c,
+              inviteCode: res.inviteCode,
+              groupSettings: c.groupSettings
+                ? { ...c.groupSettings, inviteEnabled: res.inviteEnabled }
+                : undefined,
+            },
+      ),
+    }));
+    return res;
+  },
+
+  disableGroupInviteLink: async (conversationId) => {
+    const getToken = requireGetter();
+    await MessagesApi.disableGroupInviteLink(getToken, conversationId);
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id !== conversationId
+          ? c
+          : {
+              ...c,
+              groupSettings: c.groupSettings ? { ...c.groupSettings, inviteEnabled: false } : undefined,
+            },
+      ),
+    }));
+  },
+
+  joinGroupByInvite: async (inviteCode) => {
+    const getToken = requireGetter();
+    const { conversation } = await MessagesApi.joinGroupByInvite(getToken, inviteCode);
+    set((s) => ({
+      conversations: sortConversations(upsertConversation(s.conversations, conversation)),
+    }));
+    return conversation.id;
   },
 }));

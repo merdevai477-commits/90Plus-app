@@ -17,7 +17,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { Ban, Check, CheckCheck, Clock, Reply } from 'lucide-react-native';
+import { Ban, Check, CheckCheck, Clock, Reply, ShieldCheck } from 'lucide-react-native';
 
 import { ChatAvatar } from './ChatAvatar';
 import { useMessagesTheme } from './messagesTheme';
@@ -42,6 +42,7 @@ interface BubbleProps {
   status: DmMessageStatus;
   currentUserId: string | null;
   peer: DmParticipantDTO;
+  isGroup?: boolean;
   isAr: boolean;
   isSelected: boolean;
   isHighlighted: boolean;
@@ -337,6 +338,7 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
   status,
   currentUserId,
   peer,
+  isGroup = false,
   isAr,
   isSelected,
   isHighlighted,
@@ -353,7 +355,44 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
   onRetry,
   onPressQuote,
 }: BubbleProps) {
-  const { colors } = useMessagesTheme();
+  const { colors, isDark } = useMessagesTheme();
+
+  if (message.kind === 'SYSTEM') {
+    return (
+      <Animated.View entering={FadeInDown.duration(180)} style={styles.systemWrap}>
+        <View
+          style={[
+            styles.systemCard,
+            {
+              backgroundColor: isDark ? 'rgba(139, 92, 246, 0.16)' : '#F3EDFF',
+              borderColor: isDark ? 'rgba(139, 92, 246, 0.28)' : '#E4D8FF',
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.systemText,
+              {
+                fontFamily: fonts.semibold,
+                color: isDark ? colors.primaryLight : colors.primary,
+              },
+            ]}
+          >
+            {message.text}
+          </Text>
+          <Text
+            style={[
+              styles.systemTime,
+              { fontFamily: fonts.regular, color: colors.subtle },
+            ]}
+          >
+            {formatIsoBubbleClock(message.createdAt, isAr)}
+          </Text>
+        </View>
+      </Animated.View>
+    );
+  }
+
   const isMe = Boolean(currentUserId && message.senderId === currentUserId);
   const isFailed = isMe && status === 'failed' && !message.deleted;
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
@@ -540,6 +579,28 @@ export const MessageBubbleItem = memo(function MessageBubbleItem({
               },
             ]}
           >
+            {isGroup && !isMe && isFirstInGroup ? (
+              <View style={[styles.groupSenderRow, { flexDirection: rowDir }]}>
+                <Text
+                  style={[
+                    styles.groupSenderName,
+                    {
+                      fontFamily: fonts.bold,
+                      color: isDark ? colors.primaryLight : colors.primary,
+                    },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {peer.displayName}
+                </Text>
+                {peer.role === 'OWNER' || peer.role === 'ADMIN' ? (
+                  <ShieldCheck
+                    size={13}
+                    color={isDark ? colors.primaryLight : colors.primary}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             <View ref={bubbleRef} collapsable={false} style={styles.bubbleOuter}>
               <BubbleCard
                 message={message}
@@ -802,5 +863,37 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
+  },
+  systemWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    marginVertical: 8,
+  },
+  systemCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    alignItems: 'center',
+    maxWidth: '88%',
+  },
+  systemText: {
+    fontSize: 12.5,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  systemTime: {
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+  groupSenderRow: {
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 3,
+    paddingHorizontal: 4,
+  },
+  groupSenderName: {
+    fontSize: 12,
   },
 });

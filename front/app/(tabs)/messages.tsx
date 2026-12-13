@@ -23,6 +23,7 @@ import {
   Search,
   ShieldBan,
   Trash2,
+  Users,
   X,
 } from 'lucide-react-native';
 
@@ -163,6 +164,7 @@ export default function MessagesScreen() {
       if (!q) return true;
       const peer = getPeerParticipant(c, currentUserId);
       return (
+        (c.title ?? '').toLowerCase().includes(q) ||
         peer.displayName.toLowerCase().includes(q) ||
         peer.username.toLowerCase().includes(q) ||
         (c.lastMessage?.text ?? '').toLowerCase().includes(q)
@@ -429,21 +431,23 @@ export default function MessagesScreen() {
               >
                 <Archive size={19} color={colors.primary} />
               </Pressable>
-              <Pressable
-                onPress={handleBlockSelected}
-                style={[styles.circleAction, { backgroundColor: colors.dangerSoftBg }]}
-                accessibilityLabel={
-                  isConversationBlocked(selectedConversation)
-                    ? isAr
-                      ? 'إلغاء الحظر'
-                      : 'Unblock'
-                    : isAr
-                      ? 'حظر'
-                      : 'Block'
-                }
-              >
-                <ShieldBan size={19} color={colors.danger} />
-              </Pressable>
+              {selectedConversation.type !== 'GROUP' ? (
+                <Pressable
+                  onPress={handleBlockSelected}
+                  style={[styles.circleAction, { backgroundColor: colors.dangerSoftBg }]}
+                  accessibilityLabel={
+                    isConversationBlocked(selectedConversation)
+                      ? isAr
+                        ? 'إلغاء الحظر'
+                        : 'Unblock'
+                      : isAr
+                        ? 'حظر'
+                        : 'Block'
+                  }
+                >
+                  <ShieldBan size={19} color={colors.danger} />
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => {
                   setReportTargetId(selectedConversation.id);
@@ -464,10 +468,20 @@ export default function MessagesScreen() {
             </View>
           </>
         ) : (
-          <View style={[styles.headerNormal, { flexDirection: rowDir }]}>
+          <View style={[styles.headerNormal, { flexDirection: rowDir, justifyContent: 'space-between', alignItems: 'center' }]}>
             <Text style={[styles.headerTitle, { fontFamily: fonts.bold, color: colors.ink }]}>
               {isAr ? 'الرسائل' : 'Messages'}
             </Text>
+            <Pressable
+              onPress={() => {
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push('/messages/new-group');
+              }}
+              style={[styles.circleAction, { backgroundColor: colors.primarySoftBg }]}
+              accessibilityLabel={isAr ? 'مجموعة جديدة' : 'New Group'}
+            >
+              <Users size={19} color={colors.primary} />
+            </Pressable>
           </View>
         )}
       </View>

@@ -1,4 +1,10 @@
-import type { AgeTier, DmConversationType, ReportType } from '@prisma/client';
+import type {
+  AgeTier,
+  DmConversationType,
+  DmGroupPermissionMode,
+  DmParticipantRole,
+  ReportType,
+} from '@prisma/client';
 import { DM_CONFIG } from '../../config/dm.config';
 import type { BlockRelation } from '../block.service';
 import {
@@ -19,8 +25,10 @@ export interface PolicyUserSnapshot {
 
 export interface PolicyConversationContext {
   type: DmConversationType;
+  sendMode?: DmGroupPermissionMode;
   participants: Array<{
     userId: string | null;
+    role?: DmParticipantRole;
     leftAtSeq: number | null;
     user: PolicyUserSnapshot | null;
   }>;
@@ -104,7 +112,21 @@ export function computeSendCapability(
     return { canSend: true, sendDisabledReason: null };
   }
 
-  // GROUP reserved for future additive branch
+  if (conversation.type === 'GROUP') {
+    const me = conversation.participants.find((p) => p.leftAtSeq === null && p.userId === actor.id);
+    if (!me) {
+      return { canSend: false, sendDisabledReason: 'TARGET_UNAVAILABLE' };
+    }
+    if (
+      conversation.sendMode === 'ADMINS_ONLY' &&
+      me.role !== 'OWNER' &&
+      me.role !== 'ADMIN'
+    ) {
+      return { canSend: false, sendDisabledReason: 'ADMINS_ONLY' };
+    }
+    return { canSend: true, sendDisabledReason: null };
+  }
+
   return { canSend: false, sendDisabledReason: 'TARGET_UNAVAILABLE' };
 }
 
@@ -127,6 +149,21 @@ export function assertCanWriteToConversation(
       throw new DmError(404, 'DM_TARGET_UNAVAILABLE', 'Recipient is no longer available');
     }
     assertAgeTierCompatible(actor.ageTier, peer!.ageTier);
+    return;
+  }
+
+  if (conversation.type === 'GROUP') {
+    const me = conversation.participants.find((p) => p.leftAtSeq === null && p.userId === actor.id);
+    if (!me) {
+      throw new DmError(404, 'DM_CONVERSATION_NOT_FOUND', 'Conversation not found');
+    }
+    if (
+      conversation.sendMode === 'ADMINS_ONLY' &&
+      me.role !== 'OWNER' &&
+      me.role !== 'ADMIN'
+    ) {
+      throw new DmError(403, 'DM_FORBIDDEN', 'Only group admins can send messages');
+    }
     return;
   }
 

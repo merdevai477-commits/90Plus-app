@@ -16,6 +16,7 @@ import {
   CheckCheck,
   ShieldBan,
   Trash2,
+  Users,
 } from 'lucide-react-native';
 
 import { ChatAvatar } from './ChatAvatar';
@@ -106,13 +107,16 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
 
   const bgColor = isSelected ? colors.cardSelected : colors.card;
   const borderColor = isSelected ? colors.cardSelected : colors.cardBorder;
+  const isGroup = item.type === 'GROUP';
   const peer = getPeerParticipant(item, currentUserId);
-  const blocked = isConversationBlocked(item);
+  const displayTitle = isGroup ? item.title || (isAr ? 'مجموعة' : 'Group') : peer.displayName;
+  const blocked = !isGroup && isConversationBlocked(item);
   const muted = item.myState.muted;
   const lastMsgObj = item.lastMessage;
   const hasDraft = Boolean(draftText.trim()) && !blocked;
   const isLastFromMe = Boolean(currentUserId && lastMsgObj?.senderId === currentUserId);
   const showReadTick =
+    !isGroup &&
     !isTyping &&
     !hasDraft &&
     !blocked &&
@@ -191,15 +195,32 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
               !isDark && !isSelected && styles.cardShadowLight,
             ]}
           >
-            <ChatAvatar
-              uri={peer.avatar}
-              initials={getInitials(peer.displayName)}
-              size={50}
-              selected={isSelected}
-              isOnline={peer.isOnline && !blocked}
-              ringColor={bgColor}
-              fontFamily={fonts.bold}
-            />
+            {isGroup && !item.avatar ? (
+              <View
+                style={[
+                  styles.groupAvatarFallback,
+                  {
+                    backgroundColor: isSelected
+                      ? 'rgba(255,255,255,0.22)'
+                      : isDark
+                        ? 'rgba(139, 92, 246, 0.2)'
+                        : '#F3EDFF',
+                  },
+                ]}
+              >
+                <Users size={22} color={isSelected ? '#FFFFFF' : colors.primary} />
+              </View>
+            ) : (
+              <ChatAvatar
+                uri={isGroup ? item.avatar : peer.avatar}
+                initials={getInitials(displayTitle)}
+                size={50}
+                selected={isSelected}
+                isOnline={!isGroup && peer.isOnline && !blocked}
+                ringColor={bgColor}
+                fontFamily={fonts.bold}
+              />
+            )}
 
             <View style={[styles.cardContent, { alignItems: isAr ? 'flex-end' : 'flex-start' }]}>
               <View style={[styles.cardTopRow, { flexDirection: rowDir }]}>
@@ -213,14 +234,16 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                   ]}
                   numberOfLines={1}
                 >
-                  {peer.displayName}
+                  {displayTitle}
                 </Text>
-                <ChatUserBadges
-                  user={peer}
-                  isAr={isAr}
-                  size={15}
-                  onSelectedCard={isSelected}
-                />
+                {!isGroup ? (
+                  <ChatUserBadges
+                    user={peer}
+                    isAr={isAr}
+                    size={15}
+                    onSelectedCard={isSelected}
+                  />
+                ) : null}
                 <Text
                   style={[
                     styles.timeText,
@@ -298,27 +321,61 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                     {draftText.trim()}
                   </Text>
                 ) : (
-                  <Text
-                    style={[
-                      styles.lastMsg,
-                      {
-                        fontFamily: fonts.regular,
-                        color: isSelected ? 'rgba(255,255,255,0.92)' : colors.muted,
-                        textAlign: isAr ? 'right' : 'left',
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {blocked
-                      ? isAr
-                        ? 'تم حظر هذا المستخدم'
-                        : 'User blocked'
-                      : lastMsgObj?.deleted
+                  <View style={[styles.groupSubWrap, { flexDirection: rowDir }]}>
+                    {isGroup &&
+                    !blocked &&
+                    lastMsgObj &&
+                    lastMsgObj.kind !== 'SYSTEM' &&
+                    lastMsgObj.senderName &&
+                    !lastMsgObj.deleted ? (
+                      <View
+                        style={[
+                          styles.senderPill,
+                          {
+                            backgroundColor: isSelected
+                              ? 'rgba(255,255,255,0.22)'
+                              : isDark
+                                ? 'rgba(139, 92, 246, 0.22)'
+                                : '#F3EDFF',
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.senderPillText,
+                            {
+                              fontFamily: fonts.semibold,
+                              color: isSelected ? '#FFFFFF' : colors.primary,
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {isLastFromMe ? (isAr ? 'أنت' : 'You') : lastMsgObj.senderName}
+                        </Text>
+                      </View>
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.lastMsg,
+                        {
+                          fontFamily: fonts.regular,
+                          color: isSelected ? 'rgba(255,255,255,0.92)' : colors.muted,
+                          textAlign: isAr ? 'right' : 'left',
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {blocked
                         ? isAr
-                          ? 'تم حذف الرسالة'
-                          : 'Message deleted'
-                        : lastMsgObj?.text || (isAr ? 'ابدأ المحادثة الآن...' : 'Start chatting...')}
-                  </Text>
+                          ? 'تم حظر هذا المستخدم'
+                          : 'User blocked'
+                        : lastMsgObj?.deleted
+                          ? isAr
+                            ? 'تم حذف الرسالة'
+                            : 'Message deleted'
+                          : lastMsgObj?.text || (isAr ? 'ابدأ المحادثة الآن...' : 'Start chatting...')}
+                    </Text>
+                  </View>
                 )}
               </View>
             </View>
@@ -399,6 +456,27 @@ const styles = StyleSheet.create({
   cardContent: {
     flex: 1,
     gap: 4,
+  },
+  groupAvatarFallback: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  groupSubWrap: {
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  senderPill: {
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    maxWidth: 110,
+  },
+  senderPillText: {
+    fontSize: 11,
   },
   cardTopRow: {
     alignItems: 'center',

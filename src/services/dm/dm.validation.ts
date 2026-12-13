@@ -128,6 +128,59 @@ export const dmSocketHeartbeatSchema = z.object({
   activeConversationId: z.string().uuid().optional(),
 });
 
+// Group schemas
+export const createGroupBodySchema = z.object({
+  title: z
+    .string()
+    .transform((s) => s.replace(/\u0000/g, '').trim())
+    .pipe(z.string().min(1).max(DM_CONFIG.maxGroupTitleLength)),
+  description: z
+    .string()
+    .transform((s) => s.replace(/\u0000/g, '').trim())
+    .pipe(z.string().max(DM_CONFIG.maxGroupDescriptionLength))
+    .optional(),
+  memberIds: z.array(z.string().uuid()).max(DM_CONFIG.maxGroupMembers - 1).default([]),
+});
+
+export const updateGroupBodySchema = z
+  .object({
+    title: z
+      .string()
+      .transform((s) => s.replace(/\u0000/g, '').trim())
+      .pipe(z.string().min(1).max(DM_CONFIG.maxGroupTitleLength))
+      .optional(),
+    description: z
+      .string()
+      .transform((s) => s.replace(/\u0000/g, '').trim())
+      .pipe(z.string().max(DM_CONFIG.maxGroupDescriptionLength))
+      .nullable()
+      .optional(),
+    addMembersMode: z.enum(['ADMINS_ONLY', 'EVERYONE']).optional(),
+    editInfoMode: z.enum(['ADMINS_ONLY', 'EVERYONE']).optional(),
+    sendMode: z.enum(['ADMINS_ONLY', 'EVERYONE']).optional(),
+    inviteEnabled: z.boolean().optional(),
+  })
+  .refine((v) => Object.values(v).some((x) => x !== undefined), {
+    message: 'At least one group field must be provided',
+  });
+
+export const addGroupParticipantsBodySchema = z.object({
+  userIds: z.array(z.string().uuid()).min(1).max(DM_CONFIG.maxGroupMembers),
+});
+
+export const updateGroupRoleBodySchema = z.object({
+  role: z.enum(['ADMIN', 'MEMBER']),
+});
+
+export const groupParticipantParamsSchema = z.object({
+  conversationId: z.string().uuid(),
+  userId: z.string().uuid(),
+});
+
+export const inviteCodeParamSchema = z.object({
+  inviteCode: z.string().min(6).max(64).regex(/^[A-Za-z0-9_-]+$/),
+});
+
 export interface InboxCursor {
   sortAt: string;
   id: string;

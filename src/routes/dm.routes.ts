@@ -4,19 +4,24 @@
  */
 
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
 import type { ZodType } from 'zod';
 import { DM_CONFIG } from '../config/dm.config';
 import { requireAuth } from '../middleware/clerk.middleware';
 import * as dmService from '../services/dm/dm.service';
 import { DmError, type DmActor } from '../services/dm/dm.types';
 import {
+  addGroupParticipantsBodySchema,
   aroundMessageParamsSchema,
   aroundMessagesQuerySchema,
   batchPresenceBodySchema,
   conversationIdParamSchema,
   createConversationSchema,
+  createGroupBodySchema,
   editMessageBodySchema,
+  groupParticipantParamsSchema,
   inboxQuerySchema,
+  inviteCodeParamSchema,
   messageIdParamSchema,
   messagesQuerySchema,
   preferencesBodySchema,
@@ -24,10 +29,16 @@ import {
   reportMessageBodySchema,
   sendMessageBodySchema,
   seqWatermarkBodySchema,
+  updateGroupBodySchema,
+  updateGroupRoleBodySchema,
 } from '../services/dm/dm.validation';
 import { logger } from '../utils/logger';
 
 const router = Router();
+const groupAvatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+});
 
 type AuthedDmHandler = (req: Request, res: Response, actor: DmActor) => Promise<unknown>;
 
@@ -270,6 +281,139 @@ router.get(
     const rawLimit = Number.parseInt(String(req.query.limit ?? '20'), 10);
     const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, rawLimit)) : 20;
     return dmService.getSuggestions(actor, limit);
+  }),
+);
+
+// ────────────────────────────────────────────────────────────
+// Group Chat Endpoints
+// ────────────────────────────────────────────────────────────
+
+router.post(
+  '/conversations/group',
+  requireAuth,
+  handle(async (req, res, actor) => {
+    const body = parseOrThrow(createGroupBodySchema, req.body, 'Invalid group creation payload');
+    const data = await dmService.createGroupConversation({
+      actor,
+      title: body.title,
+      description: body.description,
+      memberIds: body.memberIds,
+    });
+    res.status(201).json({ status: 'SUCCESS', data });
+  }),
+);
+
+router.patch(
+  '/conversations/:conversationId/group',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const body = parseOrThrow(updateGroupBodySchema, req.body, 'Invalid group update payload');
+    return dmService.updateGroupSettings({
+      actor,
+      conversationId: params.conversationId,
+      updates: body,
+    });
+  }),
+);
+
+router.post(
+  '/conversations/:conversationId/group/avatar',
+  requireAuth,
+  groupAvatarUpload.single('avatar'),
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    if (!req.file) {
+      throw new DmError(400, 'DM_VALIDATION_ERROR', 'Missing avatar file');
+    }
+    return dmService.uploadGroupAvatar({
+      actor,
+      conversationId: params.conversationId,
+      file: {
+        buffer: req.file.buffer,
+        originalname: req.file.originalname,
+        mimetype: req.file.mimetype,
+      },
+    });
+  }),
+);
+
+router.post(
+  '/conversations/:conversationId/participants',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const body = parseOrThrow(addGroupParticipantsBodySchema, req.body, 'Invalid participants payload');
+    return dmService.addGroupParticipants({
+      actor,
+      conversationId: params.conversationId,
+      userIds: body.userIds,
+    });
+  }),
+);
+
+router.delete(
+  '/conversations/:conversationId/participants/:userId',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(groupParticipantParamsSchema, req.params, 'Invalid participant params');
+    return dmService.removeOrLeaveGroupParticipant({
+      actor,
+      conversationId: params.conversationId,
+      targetUserId: params.userId,
+    });
+  }),
+);
+
+router.patch(
+  '/conversations/:conversationId/participants/:userId/role',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(groupParticipantParamsSchema, req.params, 'Invalid participant params');
+    const body = parseOrThrow(updateGroupRoleBodySchema, req.body, 'Invalid role payload');
+    return dmService.updateGroupParticipantRole({
+      actor,
+      conversationId: params.conversationId,
+      targetUserId: params.userId,
+      role: body.role,
+    });
+  }),
+);
+
+router.post(
+  '/conversations/:conversationId/invite-link',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    const regenerate = req.body?.regenerate === true;
+    return dmService.createOrRegenerateGroupInviteLink(actor, params.conversationId, regenerate);
+  }),
+);
+
+router.delete(
+  '/conversations/:conversationId/invite-link',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(conversationIdParamSchema, req.params, 'Invalid conversationId');
+    return dmService.revokeGroupInviteLink(actor, params.conversationId);
+  }),
+);
+
+router.get(
+  '/invites/:inviteCode',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(inviteCodeParamSchema, req.params, 'Invalid inviteCode');
+    return dmService.previewGroupInvite(actor, params.inviteCode);
+  }),
+);
+
+router.post(
+  '/invites/:inviteCode/join',
+  requireAuth,
+  handle(async (req, _res, actor) => {
+    const params = parseOrThrow(inviteCodeParamSchema, req.params, 'Invalid inviteCode');
+    return dmService.joinGroupViaInvite(actor, params.inviteCode);
   }),
 );
 

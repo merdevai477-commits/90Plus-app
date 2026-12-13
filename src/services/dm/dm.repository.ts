@@ -65,7 +65,7 @@ export const MESSAGE_INCLUDE = {
 
 type MessageWithRelations = Prisma.DmMessageGetPayload<{ include: typeof MESSAGE_INCLUDE }>;
 
-const CONVERSATION_INCLUDE = {
+export const CONVERSATION_INCLUDE = {
   participants: {
     where: { leftAtSeq: null },
     include: { user: { select: USER_PROFILE_SELECT } },
@@ -73,7 +73,7 @@ const CONVERSATION_INCLUDE = {
   },
 } as const;
 
-type ConversationWithParticipants = Prisma.DmConversationGetPayload<{ include: typeof CONVERSATION_INCLUDE }>;
+export type ConversationWithParticipants = Prisma.DmConversationGetPayload<{ include: typeof CONVERSATION_INCLUDE }>;
 
 export function aggregateReactions(rows: Array<{ userId: string; emoji: string }>): DmReactionDTO[] {
   const map = new Map<string, string[]>();
@@ -256,7 +256,7 @@ async function computeUnreadCounts(
   return unreadMap;
 }
 
-async function hydrateConversations(
+export async function hydrateConversations(
   conversations: ConversationWithParticipants[],
   actor: Pick<DmActor, 'id' | 'ageTier'>,
   preloadedBlockedSet?: Set<string>,
@@ -335,18 +335,40 @@ async function hydrateConversations(
         c.participants.some((p) => p.userId && p.userId !== actor.id && blockedPairs.has(p.userId));
 
       const capability = computeSendCapability(
-        { type: c.type, participants: c.participants, blockStatus },
+        { type: c.type, sendMode: c.sendMode, participants: c.participants, blockStatus },
         actor,
         now,
       );
 
       const lastMsg = latestMsgMap.get(c.id) ?? null;
+      const lastMsgSender = lastMsg?.senderId
+        ? c.participants.find((p) => p.userId === lastMsg.senderId)?.user
+        : null;
+      const lastMsgSenderName = lastMsgSender
+        ? (lastMsgSender.displayName?.trim() || lastMsgSender.username)
+        : null;
+
+      const isAdmin = me.role === 'OWNER' || me.role === 'ADMIN';
 
       return {
         id: c.id,
         type: c.type,
         title: c.title,
         avatar: c.avatar,
+        description: c.description ?? null,
+        ownerId: c.ownerId ?? null,
+        maxMembers: c.maxMembers ?? DM_CONFIG.maxGroupMembers,
+        memberCount: c.participants.length,
+        inviteCode: c.type === 'GROUP' && isAdmin && c.inviteEnabled ? (c.inviteCode ?? null) : null,
+        groupSettings:
+          c.type === 'GROUP'
+            ? {
+                addMembersMode: c.addMembersMode,
+                editInfoMode: c.editInfoMode,
+                sendMode: c.sendMode,
+                inviteEnabled: c.inviteEnabled,
+              }
+            : null,
         lastSeq: c.lastSeq,
         lastMessageAt: c.lastMessageAt ? c.lastMessageAt.toISOString() : null,
         lastMessage: lastMsg
@@ -355,6 +377,7 @@ async function hydrateConversations(
               seq: lastMsg.seq,
               kind: lastMsg.kind,
               senderId: lastMsg.senderId,
+              senderName: lastMsgSenderName,
               text: lastMsg.deletedAt ? null : lastMsg.text,
               deleted: lastMsg.deletedAt !== null,
               edited: lastMsg.deletedAt === null && lastMsg.editedAt !== null,
@@ -908,8 +931,10 @@ export async function insertMessageTransactional(params: {
 
   return prisma.$transaction(async (tx) => {
     // 1. Lock conversation row FIRST to guarantee gapless sequential seq and deadlock freedom
-    const locked = await tx.$queryRaw<{ id: string; type: 'DIRECT' | 'GROUP'; lastSeq: number }[]>`
-      SELECT id, type, "lastSeq"
+    const locked = await tx.$queryRaw<
+      { id: string; type: 'DIRECT' | 'GROUP'; lastSeq: number; sendMode: 'ADMINS_ONLY' | 'EVERYONE' }[]
+    >`
+      SELECT id, type, "lastSeq", "sendMode"
       FROM dm_conversations
       WHERE id = ${conversationId}
       FOR UPDATE
@@ -936,8 +961,11 @@ export async function insertMessageTransactional(params: {
         ? await getBlockRelation(actor.id, peer.userId)
         : { blockedByMe: false, blockedMe: false };
 
-    // 3. Enforce block + age-tier + active peer policy
-    assertCanWriteToConversation({ type: conv.type, participants, blockStatus }, actor);
+    // 3. Enforce block + age-tier + active peer / group sendMode policy
+    assertCanWriteToConversation(
+      { type: conv.type, sendMode: conv.sendMode, participants, blockStatus },
+      actor,
+    );
 
     // 4. Validate optional reply target inside same conversation & visibility window
     const visibleFloor = Math.max(me.clearedAtSeq, me.joinedAtSeq - 1);
@@ -1047,7 +1075,12 @@ export async function editMessageTransactional(
         : { blockedByMe: false, blockedMe: false };
 
     assertCanWriteToConversation(
-      { type: msg.conversation.type, participants: msg.conversation.participants, blockStatus },
+      {
+        type: msg.conversation.type,
+        sendMode: msg.conversation.sendMode,
+        participants: msg.conversation.participants,
+        blockStatus,
+      },
       actor,
     );
 
@@ -1156,7 +1189,12 @@ export async function toggleReactionTransactional(
         : { blockedByMe: false, blockedMe: false };
 
     assertCanWriteToConversation(
-      { type: msg.conversation.type, participants: msg.conversation.participants, blockStatus },
+      {
+        type: msg.conversation.type,
+        sendMode: msg.conversation.sendMode,
+        participants: msg.conversation.participants,
+        blockStatus,
+      },
       actor,
     );
 
@@ -1376,16 +1414,16 @@ export async function getActiveMembershipForSocket(
       : { blockedByMe: false, blockedMe: false };
 
   const peerAgeTierValid =
-    conv.type === 'DIRECT'
-      ? Boolean(
+    conv.type === 'GROUP'
+      ? true
+      : Boolean(
           me?.user &&
             peer?.user &&
             me.user.ageTier !== 'BLOCKED' &&
             peer.user.ageTier !== 'BLOCKED' &&
             !((me.user.ageTier === 'TEEN' || peer.user.ageTier === 'TEEN') && me.user.ageTier !== peer.user.ageTier) &&
             !isUserUnavailable(peer.user),
-        )
-      : false;
+        );
 
   return {
     type: conv.type,

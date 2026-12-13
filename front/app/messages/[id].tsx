@@ -43,6 +43,7 @@ import {
   Pencil,
   Reply,
   Send,
+  Users,
   Shield,
   ShieldBan,
   Smile,
@@ -607,49 +608,90 @@ export default function ChatRoomScreen() {
           <Pressable
             onPress={() => {
               Keyboard.dismiss();
-              setProfileSheetOpen(true);
+              if (conversation.type === 'GROUP') {
+                router.push({
+                  pathname: '/messages/group/[id]',
+                  params: { id: conversation.id },
+                });
+              } else {
+                setProfileSheetOpen(true);
+              }
             }}
             style={[styles.headerProfileTrigger, { flexDirection: rowDir }]}
           >
-            <ChatAvatar
-              uri={peer.avatar}
-              initials={getInitials(peer.displayName)}
-              size={42}
-              isOnline={peer.isOnline && !blocked}
-              ringColor={colors.headerBg}
-              fontFamily={fonts.bold}
-            />
+            {conversation.type === 'GROUP' && !conversation.avatar ? (
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  backgroundColor: isDark ? 'rgba(139, 92, 246, 0.2)' : '#F3EDFF',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Users size={20} color={colors.primary} />
+              </View>
+            ) : (
+              <ChatAvatar
+                uri={conversation.type === 'GROUP' ? conversation.avatar : peer.avatar}
+                initials={getInitials(
+                  conversation.type === 'GROUP'
+                    ? conversation.title || (isAr ? 'مجموعة' : 'Group')
+                    : peer.displayName,
+                )}
+                size={42}
+                isOnline={conversation.type !== 'GROUP' && peer.isOnline && !blocked}
+                ringColor={colors.headerBg}
+                fontFamily={fonts.bold}
+              />
+            )}
             <View style={{ alignItems: isAr ? 'flex-end' : 'flex-start', gap: 2 }}>
               <View style={[styles.headerTitleRow, { flexDirection: rowDir }]}>
-                <Text style={[styles.headerName, { fontFamily: fonts.bold, color: colors.ink }]}>
-                  {peer.displayName}
+                <Text style={[styles.headerName, { fontFamily: fonts.bold, color: colors.ink }]} numberOfLines={1}>
+                  {conversation.type === 'GROUP'
+                    ? conversation.title || (isAr ? 'مجموعة' : 'Group')
+                    : peer.displayName}
                 </Text>
-                <ChatUserBadges user={peer} isAr={isAr} size={16} />
+                {conversation.type !== 'GROUP' ? (
+                  <ChatUserBadges user={peer} isAr={isAr} size={16} />
+                ) : null}
               </View>
               <Text
                 style={[
                   styles.headerStatus,
                   {
                     fontFamily: fonts.regular,
-                    color: blocked
-                      ? colors.danger
-                      : isTyping
-                        ? colors.primary
-                        : peer.isOnline
-                          ? colors.online
-                          : colors.muted,
+                    color:
+                      conversation.type === 'GROUP'
+                        ? isTyping
+                          ? colors.primary
+                          : colors.muted
+                        : blocked
+                          ? colors.danger
+                          : isTyping
+                            ? colors.primary
+                            : peer.isOnline
+                              ? colors.online
+                              : colors.muted,
                   },
                 ]}
               >
-                {blocked
-                  ? isAr
-                    ? 'محظور'
-                    : 'Blocked'
-                  : isTyping
+                {conversation.type === 'GROUP'
+                  ? isTyping
                     ? isAr
                       ? 'يكتب الآن...'
                       : 'Typing...'
-                    : presenceText}
+                    : `${conversation.memberCount ?? conversation.participants.length} ${isAr ? 'أعضاء' : 'members'}`
+                  : blocked
+                    ? isAr
+                      ? 'محظور'
+                      : 'Blocked'
+                    : isTyping
+                      ? isAr
+                        ? 'يكتب الآن...'
+                        : 'Typing...'
+                      : presenceText}
               </Text>
             </View>
           </Pressable>
@@ -726,9 +768,13 @@ export default function ChatRoomScreen() {
             ) : (
               <View style={styles.emptyChat}>
                 <Text style={[styles.emptyChatText, { fontFamily: fonts.regular, color: colors.muted }]}>
-                  {isAr
-                    ? `ابدأ المحادثة مع ${peer.displayName} 👋`
-                    : `Start chatting with ${peer.displayName} 👋`}
+                  {conversation.type === 'GROUP'
+                    ? isAr
+                      ? 'ابدأ المحادثة في المجموعة 👋'
+                      : 'Start the group chat 👋'
+                    : isAr
+                      ? `ابدأ المحادثة مع ${peer.displayName} 👋`
+                      : `Start chatting with ${peer.displayName} 👋`}
                 </Text>
               </View>
             )
@@ -746,6 +792,10 @@ export default function ChatRoomScreen() {
             const dayLabel = formatDayDividerLabel(item.createdAt, isAr);
             const isMe = Boolean(currentUserId && item.senderId === currentUserId);
             const computedStatus = computeMessageStatus(item, conversation, currentUserId);
+            const isGroup = conversation.type === 'GROUP';
+            const msgSender = isGroup
+              ? (conversation.participants.find((p) => p.userId === item.senderId) ?? peer)
+              : peer;
             return (
               <View>
                 {showDayDivider ? (
@@ -780,7 +830,8 @@ export default function ChatRoomScreen() {
                   message={item}
                   status={computedStatus}
                   currentUserId={currentUserId}
-                  peer={peer}
+                  peer={msgSender}
+                  isGroup={isGroup}
                   isAr={isAr}
                   isSelected={contextMessage?.id === item.id}
                   isHighlighted={item.id === highlightedMsgId}
@@ -858,7 +909,11 @@ export default function ChatRoomScreen() {
                 ? isAr
                   ? 'لا يمكنك إرسال رسائل في هذه المحادثة.'
                   : 'You cannot send messages in this conversation.'
-                : conversation.sendDisabledReason === 'AGE_TIER_MISMATCH'
+                : conversation.sendDisabledReason === 'ADMINS_ONLY'
+                  ? isAr
+                    ? 'الإرسال متاح للمشرفين فقط في هذه المجموعة.'
+                    : 'Only group admins can send messages.'
+                  : conversation.sendDisabledReason === 'AGE_TIER_MISMATCH'
                   ? isAr
                     ? 'المراسلة غير متاحة بين الفئات العمرية المختلفة.'
                     : 'Direct messaging is restricted between teens and adults.'

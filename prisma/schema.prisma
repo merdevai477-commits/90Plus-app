@@ -3899,22 +3899,33 @@ enum DmMessageKind {
   SYSTEM
 }
 
-model DmConversation {
-  id            String             @id @default(uuid())
-  type          DmConversationType @default(DIRECT)
-  /// Canonical sorted "<lowUserId>:<highUserId>" for DIRECT only; NULL for GROUP.
-  directKey     String?            @unique
-  /// Reserved for future GROUP chats (unused in v1).
-  title         String?
-  /// Reserved for future GROUP chats (unused in v1).
-  avatar        String?
-  lastSeq       Int                @default(0)
-  lastMessageAt DateTime?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+enum DmGroupPermissionMode {
+  ADMINS_ONLY
+  EVERYONE
+}
 
-  participants  DmParticipant[]
-  messages      DmMessage[]
+model DmConversation {
+  id              String                @id @default(uuid())
+  type            DmConversationType    @default(DIRECT)
+  /// Canonical sorted "<lowUserId>:<highUserId>" for DIRECT only; NULL for GROUP.
+  directKey       String?               @unique
+  title           String?
+  avatar          String?
+  description     String?
+  ownerId         String?
+  maxMembers      Int                   @default(200)
+  inviteCode      String?               @unique
+  inviteEnabled   Boolean               @default(true)
+  addMembersMode  DmGroupPermissionMode @default(ADMINS_ONLY)
+  editInfoMode    DmGroupPermissionMode @default(ADMINS_ONLY)
+  sendMode        DmGroupPermissionMode @default(EVERYONE)
+  lastSeq         Int                   @default(0)
+  lastMessageAt   DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  participants    DmParticipant[]
+  messages        DmMessage[]
 
   @@index([lastMessageAt(sort: Desc), id(sort: Desc)])
   @@index([updatedAt(sort: Desc)])

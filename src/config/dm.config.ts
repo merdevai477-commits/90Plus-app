@@ -55,6 +55,13 @@ export const DM_CONFIG = {
   // Push
   pushBodyPreviewLength: 120,
   pushChannelId: 'dm',
+
+  // Groups
+  maxGroupMembers: 200,
+  maxGroupAdmins: 3, // OWNER + up to 2 ADMINs (3 total admins)
+  maxGroupTitleLength: 80,
+  maxGroupDescriptionLength: 300,
+  inviteLinkPrefix: 'https://90plus.pro/messages/join/',
 } as const;
 
 export function dmUserRoom(userId: string): string {
