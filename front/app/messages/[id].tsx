@@ -48,6 +48,7 @@ import {
   Smile,
   Trash2,
   Trophy,
+  User as UserIcon,
   X,
 } from 'lucide-react-native';
 
@@ -1491,6 +1492,27 @@ export default function ChatRoomScreen() {
               </Text>
             ) : null}
 
+            {!peer.isUnavailable && peer.username && peer.username !== 'deleted_user' ? (
+              <Pressable
+                onPress={() => {
+                  setProfileSheetOpen(false);
+                  router.push({
+                    pathname: '/user/[username]',
+                    params: { username: peer.username },
+                  });
+                }}
+                style={[
+                  styles.viewProfileBtn,
+                  { flexDirection: rowDir, backgroundColor: colors.primary },
+                ]}
+              >
+                <UserIcon size={18} color="#FFFFFF" />
+                <Text style={[styles.viewProfileBtnText, { fontFamily: fonts.bold }]}>
+                  {isAr ? 'عرض البروفايل' : 'View Profile'}
+                </Text>
+              </Pressable>
+            ) : null}
+
             <View style={[styles.profileActionsRow, { flexDirection: rowDir }]}>
               <Pressable
                 onPress={() => {
@@ -1662,6 +1684,24 @@ export default function ChatRoomScreen() {
               },
             ]}
           >
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                if (!peer.isUnavailable && peer.username && peer.username !== 'deleted_user') {
+                  router.push({
+                    pathname: '/user/[username]',
+                    params: { username: peer.username },
+                  });
+                }
+              }}
+              style={[styles.menuItem, { flexDirection: rowDir }]}
+            >
+              <UserIcon size={20} color={colors.primary} />
+              <Text style={[styles.menuItemText, { fontFamily: fonts.semibold, color: colors.ink }]}>
+                {isAr ? 'عرض البروفايل' : 'View Profile'}
+              </Text>
+            </Pressable>
+
             <Pressable
               onPress={() => {
                 void toggleMute(conversation.id);
@@ -2235,7 +2275,20 @@ const styles = StyleSheet.create({
   profileActionsRow: {
     width: '100%',
     gap: 10,
-    marginTop: 12,
+    marginTop: 10,
+  },
+  viewProfileBtn: {
+    width: '100%',
+    height: 46,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 10,
+  },
+  viewProfileBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
   },
   profileActionBtn: {
     flex: 1,

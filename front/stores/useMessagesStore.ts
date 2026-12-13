@@ -798,6 +798,13 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
   },
 
   openOrCreateConversation: async (targetUserId: string) => {
+    const existing = get().conversations.find(
+      (c) => c.type === 'DIRECT' && c.participants.some((p) => p.userId === targetUserId),
+    );
+    if (existing) {
+      return existing.id;
+    }
+
     const getToken = requireGetter();
     const { conversation } = await MessagesApi.createOrGetConversation(getToken, targetUserId);
     set((s) => {
@@ -829,6 +836,12 @@ export const useMessagesStore = create<MessagesStoreState>((set, get) => ({
 
     const existingConv = get().conversations.find((c) => c.id === conversationId);
     const hasCachedMsgs = (get().messagesByConversation[conversationId]?.length ?? 0) > 0;
+
+    // Fast path: brand-new conversation with 0 messages already in store -> skip GET /messages
+    if (existingConv && existingConv.lastSeq === 0 && !hasCachedMsgs) {
+      void dmSocketClient.joinConversation(conversationId, 0);
+      return;
+    }
 
     if (!hasCachedMsgs) {
       set((s) => ({
