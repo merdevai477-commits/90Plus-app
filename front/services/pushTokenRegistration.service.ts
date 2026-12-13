@@ -188,6 +188,13 @@ async function setupAndroidChannels(Notifications: NotificationsModule): Promise
         lightColor: '#32cd32',
     });
 
+    await Notifications.setNotificationChannelAsync('dm', {
+        name: 'الرسائل المباشرة',
+        ...common,
+        importance: Notifications.AndroidImportance.HIGH,
+        lightColor: '#8b5cf6',
+    });
+
     // Keep legacy ids so older queued pushes still have a channel (best-effort).
     await Notifications.setNotificationChannelAsync('match-updates', {
         name: 'تحديثات المباريات (قديم)',
