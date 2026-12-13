@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -34,6 +34,8 @@ export default function JoinGroupInviteScreen() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [joining, setJoining] = useState(false);
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
   const fonts = {
@@ -48,7 +50,7 @@ export default function JoinGroupInviteScreen() {
     let cancelled = false;
     setLoading(true);
     setErrorMsg(null);
-    void MessagesApi.previewGroupInvite(getToken, inviteCode)
+    void MessagesApi.previewGroupInvite((opts) => getTokenRef.current(opts), inviteCode)
       .then((res) => {
         if (!cancelled) setPreview(res);
       })
@@ -65,7 +67,7 @@ export default function JoinGroupInviteScreen() {
     return () => {
       cancelled = true;
     };
-  }, [getToken, inviteCode, isAr, isLoaded, isSignedIn]);
+  }, [inviteCode, isAr, isLoaded, isSignedIn]);
 
   const handleJoin = async () => {
     if (!inviteCode || joining) return;

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -51,6 +51,8 @@ export default function NewGroupScreen() {
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<Record<string, SelectableUser>>({});
   const [creating, setCreating] = useState(false);
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
@@ -77,7 +79,7 @@ export default function NewGroupScreen() {
     let cancelled = false;
     setSearching(true);
     const timer = setTimeout(() => {
-      void MessagesApi.searchUsers(getToken, q, 20)
+      void MessagesApi.searchUsers((opts) => getTokenRef.current(opts), q, 20)
         .then((users) => {
           if (!cancelled) setRemoteUsers(users);
         })
@@ -92,7 +94,7 @@ export default function NewGroupScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [getToken, query]);
+  }, [query]);
 
   const candidates = useMemo<SelectableUser[]>(() => {
     const q = query.trim().toLowerCase();

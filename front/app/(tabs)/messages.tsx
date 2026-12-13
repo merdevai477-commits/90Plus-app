@@ -51,7 +51,7 @@ import {
 } from '../../stores/useMessagesStore';
 import { getAppFont } from '../../utils/fontSetup';
 
-type FilterKind = DmInboxFilter;
+type FilterKind = DmInboxFilter | 'groups';
 
 export default function MessagesScreen() {
   const router = useRouter();
@@ -99,7 +99,7 @@ export default function MessagesScreen() {
     useCallback(() => {
       if (!isLoaded || !isSignedIn) return;
       void initSession((opts) => getTokenRef.current(opts));
-      void loadInbox(filter);
+      void loadInbox(filter === 'groups' ? 'all' : filter);
       void loadSuggestions();
     }, [filter, initSession, isLoaded, isSignedIn, loadInbox, loadSuggestions]),
   );
@@ -158,6 +158,8 @@ export default function MessagesScreen() {
         if (!archived || blocked) return false;
       } else if (filter === 'unread') {
         if (archived || blocked || c.unreadCount === 0) return false;
+      } else if (filter === 'groups') {
+        if (archived || blocked || c.type !== 'GROUP') return false;
       } else {
         if (archived || blocked) return false;
       }
@@ -343,6 +345,7 @@ export default function MessagesScreen() {
     const base: { key: FilterKind; label: string; count?: number }[] = [
       { key: 'all', label: isAr ? 'الكل' : 'All' },
       { key: 'unread', label: isAr ? 'غير مقروءة' : 'Unread', count: inboxCounts.unreadConversations },
+      { key: 'groups', label: isAr ? 'الجروبات' : 'Groups' },
       { key: 'archived', label: isAr ? 'المؤرشفة' : 'Archived', count: archivedCount },
     ];
     if (blockedCount > 0) {
@@ -686,7 +689,11 @@ export default function MessagesScreen() {
                   ? isAr
                     ? 'لا يوجد مستخدمون محظورون'
                     : 'No blocked users'
-                  : filter === 'archived'
+                  : filter === 'groups'
+                    ? isAr
+                      ? 'لا توجد مجموعات بعد'
+                      : 'No groups yet'
+                    : filter === 'archived'
                     ? isAr
                       ? 'لا توجد محادثات مؤرشفة'
                       : 'No archived conversations'

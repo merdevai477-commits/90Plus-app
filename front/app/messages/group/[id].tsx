@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -89,6 +89,8 @@ export default function GroupInfoScreen() {
   const [remoteUsers, setRemoteUsers] = useState<ClerkSearchUserDTO[]>([]);
   const [pickedIds, setPickedIds] = useState<Record<string, boolean>>({});
   const [addingMembers, setAddingMembers] = useState(false);
+  const getTokenRef = useRef(getToken);
+  getTokenRef.current = getToken;
 
   const rowDir = isAr ? ('row-reverse' as const) : ('row' as const);
   const BackIcon = isAr ? ChevronRight : ChevronLeft;
@@ -122,7 +124,7 @@ export default function GroupInfoScreen() {
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      void MessagesApi.searchUsers(getToken, q, 20)
+      void MessagesApi.searchUsers((opts) => getTokenRef.current(opts), q, 20)
         .then((res) => {
           if (!cancelled) setRemoteUsers(res);
         })
@@ -134,7 +136,7 @@ export default function GroupInfoScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [addModalOpen, getToken, loadSuggestions, searchQuery, suggestedUsers.length]);
+  }, [addModalOpen, loadSuggestions, searchQuery, suggestedUsers.length]);
 
   const myRole = conversation?.myState.role ?? 'MEMBER';
   const isOwner = myRole === 'OWNER';
