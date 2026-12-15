@@ -12,6 +12,49 @@ export const CK_POINT_CASH_MILLI = 0;
 export type CkLine = 'GK' | 'DEF' | 'MID' | 'FWD';
 export type CkPriceKind = CkLine | 'COACH';
 
+export type CkFormation = '4-3-3' | '4-4-2' | '3-5-2' | '4-2-3-1';
+
+export const CK_FORMATIONS: readonly CkFormation[] = ['4-3-3', '4-4-2', '3-5-2', '4-2-3-1'] as const;
+
+export const CK_DEFAULT_FORMATION: CkFormation = '4-3-3';
+
+export type CkSlotSpec = {
+  readonly key: string;
+  readonly line: CkLine;
+  readonly label: string;
+};
+
+/** All pitch slot specs across the 4 supported formations. */
+export const COACH_KING_ALL_SLOTS: readonly CkSlotSpec[] = [
+  { key: 'lw', line: 'FWD', label: 'LW' },
+  { key: 'st', line: 'FWD', label: 'ST' },
+  { key: 'st1', line: 'FWD', label: 'ST' },
+  { key: 'st2', line: 'FWD', label: 'ST' },
+  { key: 'rw', line: 'FWD', label: 'RW' },
+  { key: 'am', line: 'MID', label: 'AM' },
+  { key: 'lm', line: 'MID', label: 'LM' },
+  { key: 'cm1', line: 'MID', label: 'CM' },
+  { key: 'cm2', line: 'MID', label: 'CM' },
+  { key: 'cm3', line: 'MID', label: 'CM' },
+  { key: 'rm', line: 'MID', label: 'RM' },
+  { key: 'dm1', line: 'MID', label: 'DM' },
+  { key: 'dm2', line: 'MID', label: 'DM' },
+  { key: 'lb', line: 'DEF', label: 'LB' },
+  { key: 'cb1', line: 'DEF', label: 'CB' },
+  { key: 'cb2', line: 'DEF', label: 'CB' },
+  { key: 'cb3', line: 'DEF', label: 'CB' },
+  { key: 'rb', line: 'DEF', label: 'RB' },
+  { key: 'gk', line: 'GK', label: 'GK' },
+] as const;
+
+export const CK_FORMATION_KEYS: Record<CkFormation, readonly string[]> = {
+  '4-3-3': ['lw', 'st', 'rw', 'cm1', 'cm2', 'cm3', 'lb', 'cb1', 'cb2', 'rb', 'gk'],
+  '4-4-2': ['st1', 'st2', 'lm', 'cm1', 'cm2', 'rm', 'lb', 'cb1', 'cb2', 'rb', 'gk'],
+  '3-5-2': ['st1', 'st2', 'lm', 'cm1', 'cm2', 'cm3', 'rm', 'cb1', 'cb2', 'cb3', 'gk'],
+  '4-2-3-1': ['st', 'lw', 'am', 'rw', 'dm1', 'dm2', 'lb', 'cb1', 'cb2', 'rb', 'gk'],
+};
+
+/** Default 4-3-3 slots kept exported for backwards compatibility. */
 export const COACH_KING_SLOTS = [
   { key: 'lw', line: 'FWD', label: 'LW' },
   { key: 'st', line: 'FWD', label: 'ST' },
@@ -26,23 +69,45 @@ export const COACH_KING_SLOTS = [
   { key: 'gk', line: 'GK', label: 'GK' },
 ] as const;
 
-export type CkSlotKey = (typeof COACH_KING_SLOTS)[number]['key'];
+export type CkSlotKey = (typeof COACH_KING_ALL_SLOTS)[number]['key'];
+
+export function isCoachKingFormation(value: unknown): value is CkFormation {
+  return typeof value === 'string' && (CK_FORMATIONS as readonly string[]).includes(value);
+}
+
+export function normalizeCoachKingFormation(value: unknown): CkFormation {
+  return isCoachKingFormation(value) ? value : CK_DEFAULT_FORMATION;
+}
+
+export function coachKingFormationSlots(formation: CkFormation = CK_DEFAULT_FORMATION): readonly CkSlotSpec[] {
+  const keys = CK_FORMATION_KEYS[formation] ?? CK_FORMATION_KEYS[CK_DEFAULT_FORMATION];
+  return keys.map((key) => COACH_KING_ALL_SLOTS.find((slot) => slot.key === key)!);
+}
 
 /**
  * Positions that may fill each pitch slot. Strikers are stored as CF or ST
- * (SS stays with the 9 so a second striker is still pickable). The three
- * midfield slots share the whole midfield, because the pitch does not split them.
+ * (SS stays with the 9 so a second striker is still pickable). Midfield slots
+ * accept CM/AM/DM (plus LM/RM where available) so every formation is fillable
+ * from the daily playing pool.
  */
-export const CK_SLOT_POSITIONS: Record<CkSlotKey, readonly string[]> = {
+export const CK_SLOT_POSITIONS: Record<string, readonly string[]> = {
   lw: ['LW'],
   st: ['CF', 'ST', 'SS'],
+  st1: ['CF', 'ST', 'SS'],
+  st2: ['CF', 'ST', 'SS'],
   rw: ['RW'],
+  am: ['AM', 'CM', 'DM'],
+  lm: ['LM', 'CM', 'AM', 'DM'],
   cm1: ['CM', 'AM', 'DM'],
   cm2: ['CM', 'AM', 'DM'],
   cm3: ['CM', 'AM', 'DM'],
+  rm: ['RM', 'CM', 'AM', 'DM'],
+  dm1: ['DM', 'CM', 'AM'],
+  dm2: ['DM', 'CM', 'AM'],
   lb: ['LB'],
   cb1: ['CB'],
   cb2: ['CB'],
+  cb3: ['CB'],
   rb: ['RB'],
   gk: ['GK'],
 };
@@ -50,15 +115,19 @@ export const CK_SLOT_POSITIONS: Record<CkSlotKey, readonly string[]> = {
 /** At most this many players from one club in a lineup. */
 export const CK_CLUB_LIMIT = 3;
 
-export function coachKingSlot(slotKey: string) {
-  return COACH_KING_SLOTS.find((slot) => slot.key === slotKey) ?? null;
+export function coachKingSlot(slotKey: string, formation?: CkFormation): CkSlotSpec | null {
+  if (formation) {
+    const allowedKeys = CK_FORMATION_KEYS[formation];
+    if (!allowedKeys.includes(slotKey)) return null;
+  }
+  return COACH_KING_ALL_SLOTS.find((slot) => slot.key === slotKey) ?? null;
 }
 
 export function coachKingSlotAccepts(slotKey: string, position: string | null | undefined): boolean {
-  const slot = coachKingSlot(slotKey);
-  if (!slot) return false;
+  const allowed = CK_SLOT_POSITIONS[slotKey];
+  if (!allowed) return false;
   const code = (position ?? '').trim().toUpperCase();
-  return CK_SLOT_POSITIONS[slot.key].includes(code);
+  return allowed.includes(code);
 }
 
 export function formatCoachKingMoney(milli: number): string {
@@ -103,6 +172,7 @@ export type CkDraftSlot = {
 
 export function inspectCoachKingSquad(input: {
   slots: CkDraftSlot[];
+  formation?: CkFormation;
   coachPriceMilli: number | null;
   coachTeamId: number | null;
   balanceMilli: number;
@@ -110,10 +180,12 @@ export function inspectCoachKingSquad(input: {
   /** Draft saves may be short of 11. Confirm requires the full XI and a coach. */
   requireComplete: boolean;
 }): { ok: true; spentMilli: number } | { ok: false; code: CkSquadIssue } {
+  const formation = normalizeCoachKingFormation(input.formation);
+  const expectedSlots = coachKingFormationSlots(formation);
   if (input.requireComplete && (input.coachPriceMilli == null || input.coachTeamId == null)) {
     return { ok: false, code: 'MISSING_COACH' };
   }
-  if (input.requireComplete && input.slots.length !== COACH_KING_SLOTS.length) {
+  if (input.requireComplete && input.slots.length !== expectedSlots.length) {
     return { ok: false, code: 'INCOMPLETE' };
   }
 
@@ -123,7 +195,7 @@ export function inspectCoachKingSquad(input: {
   let spent = input.coachPriceMilli ?? 0;
 
   for (const slot of input.slots) {
-    const spec = coachKingSlot(slot.slotKey);
+    const spec = coachKingSlot(slot.slotKey, formation);
     if (!spec || seenSlots.has(slot.slotKey)) return { ok: false, code: 'BAD_SLOT' };
     seenSlots.add(slot.slotKey);
     if (slot.line !== spec.line) return { ok: false, code: 'WRONG_LINE' };
@@ -136,7 +208,7 @@ export function inspectCoachKingSquad(input: {
     spent += slot.priceMilli;
   }
 
-  if (input.requireComplete && seenSlots.size !== COACH_KING_SLOTS.length) {
+  if (input.requireComplete && seenSlots.size !== expectedSlots.length) {
     return { ok: false, code: 'INCOMPLETE' };
   }
   if (input.coachTeamId != null && input.startedTeamIds.has(input.coachTeamId)) {

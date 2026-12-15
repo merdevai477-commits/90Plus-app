@@ -1,6 +1,8 @@
 import {
+  CK_FORMATIONS,
   CK_START_BALANCE_MILLI,
   COACH_KING_SLOTS,
+  coachKingFormationSlots,
   coachKingMatchResult,
   coachKingNextBalanceMilli,
   coachKingRemainingMilli,
@@ -39,6 +41,18 @@ describe('coach king slots', () => {
     expect(coachKingSlotAccepts('cb1', 'CB')).toBe(true);
     expect(coachKingSlotAccepts('gk', 'gk')).toBe(true);
     expect(coachKingSlotAccepts('nope', 'GK')).toBe(false);
+  });
+
+  it('supports all four daily formations with 11 valid slots each', () => {
+    for (const formation of CK_FORMATIONS) {
+      const specs = coachKingFormationSlots(formation);
+      expect(specs).toHaveLength(11);
+      expect(specs.filter((s) => s.line === 'GK')).toHaveLength(1);
+    }
+    expect(coachKingSlotAccepts('am', 'AM')).toBe(true);
+    expect(coachKingSlotAccepts('dm1', 'DM')).toBe(true);
+    expect(coachKingSlotAccepts('cb3', 'CB')).toBe(true);
+    expect(coachKingSlotAccepts('st2', 'ST')).toBe(true);
   });
 });
 

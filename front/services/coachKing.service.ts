@@ -9,6 +9,10 @@ const API_URL = getApiUrl();
 
 export type CkLine = 'GK' | 'DEF' | 'MID' | 'FWD';
 export type CkPoolKind = CkLine | 'COACH';
+export type CkFormation = '4-3-3' | '4-4-2' | '3-5-2' | '4-2-3-1';
+export type CkBoardPeriod = 'day' | 'week' | 'all';
+
+export const CK_FORMATIONS: readonly CkFormation[] = ['4-3-3', '4-4-2', '3-5-2', '4-2-3-1'] as const;
 
 /** Same order as the picker chips: England, Spain, Italy, Germany, France. */
 export const CK_LEAGUE_KEYS = ['pl', 'laliga', 'seriea', 'bundesliga', 'ligue1'] as const;
@@ -21,13 +25,21 @@ export type CkLeagueKey = (typeof CK_LEAGUE_KEYS)[number];
 export const CK_SLOT_POSITIONS: Record<string, readonly string[]> = {
   lw: ['LW'],
   st: ['CF', 'ST', 'SS'],
+  st1: ['CF', 'ST', 'SS'],
+  st2: ['CF', 'ST', 'SS'],
   rw: ['RW'],
+  am: ['AM', 'CM', 'DM'],
+  lm: ['LM', 'CM', 'AM', 'DM'],
   cm1: ['CM', 'AM', 'DM'],
   cm2: ['CM', 'AM', 'DM'],
   cm3: ['CM', 'AM', 'DM'],
+  rm: ['RM', 'CM', 'AM', 'DM'],
+  dm1: ['DM', 'CM', 'AM'],
+  dm2: ['DM', 'CM', 'AM'],
   lb: ['LB'],
   cb1: ['CB'],
   cb2: ['CB'],
+  cb3: ['CB'],
   rb: ['RB'],
   gk: ['GK'],
 };
@@ -54,6 +66,7 @@ export interface CkPlayer {
   priceMilli: number;
   priceLabel: string;
   externalPlayerId?: number;
+  matchStarted?: boolean;
 }
 
 export interface CkCoach {
@@ -66,6 +79,7 @@ export interface CkCoach {
   photo: string | null;
   priceMilli: number;
   priceLabel: string;
+  matchStarted?: boolean;
 }
 
 export interface CkSquadSlot {
@@ -84,6 +98,7 @@ export interface CkSquadCoach extends CkCoach {
 }
 
 export interface CkSquad {
+  formation?: CkFormation;
   confirmed: boolean;
   spentMilli: number;
   points: number;
@@ -93,6 +108,22 @@ export interface CkSquad {
   readyToEdit?: boolean;
   coach: CkSquadCoach | null;
   slots: CkSquadSlot[];
+}
+
+export interface CkHistoryRound {
+  roundId: string;
+  weekKey: string;
+  dayKey: string;
+  isToday: boolean;
+  formation: CkFormation;
+  playersCount: number;
+  playerPoints: number;
+  coachPoints: number;
+  predictionPoints: number;
+  totalPoints: number;
+  status: string;
+  startAt: string;
+  endAt: string;
 }
 
 export interface CkHome {
@@ -112,12 +143,15 @@ export interface CkHome {
   };
   gameweek: {
     id: string;
+    weekKey?: string;
+    dayKey?: string;
     status: string;
     locked: boolean;
     /** Server switch. Missing on older responses — fall back to `locked`. */
     showTimer?: boolean;
     startAt?: string;
     endAt?: string;
+    playingTeamsCount?: number;
   };
   squad: CkSquad;
 }
@@ -205,11 +239,12 @@ async function request<T>(path: string, token: string, init: RequestInit = {}): 
 
 type PoolRows = Array<CkPlayer | CkCoach>;
 
-const POOL_TTL_MS = 5 * 60_000;
-const DISK_TTL_MS = 12 * 60 * 60_000;
+const POOL_TTL_MS = 2 * 60_000;
+const DISK_TTL_MS = 30 * 60_000;
 type PoolEntry = { at: number; rows: Promise<PoolRows> };
 const pools = new Map<string, PoolEntry>();
-const diskKey = (key: string) => `ck:pool:v3:${key}`;
+const todayKey = () => new Date().toISOString().slice(0, 10);
+const diskKey = (key: string) => `ck:pool:v4:${todayKey()}:${key}`;
 
 function loadPool(token: string, kind: CkPoolKind, lang: string): Promise<PoolRows> {
   return kind === 'COACH'
@@ -272,6 +307,9 @@ export const coachKingService = {
   pickCoach: (token: string, lang: string, coachId: string) =>
     request<CkHome>(`/me/coach?lang=${lang}`, token, { method: 'POST', body: JSON.stringify({ coachId }) }),
 
+  setFormation: (token: string, lang: string, formation: CkFormation) =>
+    request<CkHome>(`/me/formation?lang=${lang}`, token, { method: 'POST', body: JSON.stringify({ formation }) }),
+
   confirmSquad: (token: string, lang: string) =>
     request<CkHome>(`/me/confirm?lang=${lang}`, token, { method: 'POST', body: '{}' }),
 
@@ -280,7 +318,10 @@ export const coachKingService = {
 
   getFixtures: (token: string, lang: string) => request<CkFixture[]>(`/me/fixtures?lang=${lang}`, token),
 
-  getLeaderboard: (token: string, period: 'week' | 'all') =>
+  getHistory: (token: string, lang: string, limit = 14) =>
+    request<CkHistoryRound[]>(`/me/history?lang=${lang}&limit=${limit}`, token),
+
+  getLeaderboard: (token: string, period: CkBoardPeriod) =>
     request<CkBoardRow[]>(`/leaderboard?period=${period}&limit=50`, token),
 };
 

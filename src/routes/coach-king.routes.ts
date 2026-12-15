@@ -11,6 +11,7 @@ import prisma from '../lib/prisma';
 import { CoachKingError, type CkErrorCode, type CkLanguage } from '../services/coach-king.service';
 import {
   coachKingLeaderboard,
+  getCoachKingHistory,
   getCoachKingHome,
   getCoachKingUserSquad,
   listCoachKingCoaches,
@@ -20,6 +21,8 @@ import {
   pickCoachKingCoach,
   pickCoachKingSlot,
   resetCoachKingCompetition,
+  setCoachKingFormation,
+  type CoachKingBoardPeriod,
 } from '../services/coach-king.service';
 import { syncCoachKingPool } from '../services/coach-king-pool.service';
 import { processCoachKing } from '../services/coach-king-processing.service';
@@ -40,6 +43,8 @@ const ERROR_MAP: Record<CkErrorCode, ErrorCodeValue> = {
   CLUB_LIMIT: ErrorCode.VALIDATION,
   MISSING_COACH: ErrorCode.VALIDATION,
   MATCH_STARTED: ErrorCode.CONFLICT,
+  NOT_PLAYING_TODAY: ErrorCode.VALIDATION,
+  BAD_FORMATION: ErrorCode.VALIDATION,
 };
 
 function language(req: Request): CkLanguage {
@@ -115,10 +120,28 @@ router.post('/me/coach', requireAuth, handle('pick coach', async (req, res) => {
   res.json({ success: true, data: await pickCoachKingCoach(id, coachId, language(req)) });
 }));
 
+router.post('/me/formation', requireAuth, handle('set formation', async (req, res) => {
+  const id = clerkId(req, res);
+  if (!id) return;
+  const formation = req.body?.formation;
+  if (typeof formation !== 'string') {
+    sendError(req, res, ErrorCode.VALIDATION, 'formation is required');
+    return;
+  }
+  res.json({ success: true, data: await setCoachKingFormation(id, formation, language(req)) });
+}));
+
 router.post('/me/confirm', requireAuth, handle('confirm squad', async (req, res) => {
   const id = clerkId(req, res);
   if (!id) return;
   res.json({ success: true, data: await confirmCoachKingSquad(id, language(req)) });
+}));
+
+router.get('/me/history', requireAuth, handle('history', async (req, res) => {
+  const id = clerkId(req, res);
+  if (!id) return;
+  const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 14));
+  res.json({ success: true, data: await getCoachKingHistory(id, language(req), limit) });
 }));
 
 router.get('/users/:userId/squad', requireAuth, handle('user squad', async (req, res) => {
@@ -136,7 +159,8 @@ router.get('/me/fixtures', requireAuth, handle('fixtures', async (req, res) => {
 router.get('/leaderboard', requireAuth, handle('leaderboard', async (req, res) => {
   const id = clerkId(req, res);
   if (!id) return;
-  const period = req.query.period === 'all' ? 'all' : 'week';
+  const rawPeriod = String(req.query.period ?? 'week');
+  const period: CoachKingBoardPeriod = rawPeriod === 'all' ? 'all' : rawPeriod === 'day' ? 'day' : 'week';
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
   const user = await prisma.user.findFirst({ where: { clerkUserId: id }, select: { id: true } });
   const rows = await coachKingLeaderboard(period, limit);
@@ -149,7 +173,8 @@ router.get('/leaderboard', requireAuth, handle('leaderboard', async (req, res) =
       name: row.name,
       avatar: row.avatar,
       level: row.level,
-      points: period === 'week' ? row.weekPoints : row.points,
+      points: period === 'day' ? row.dayPoints : period === 'week' ? row.weekPoints : row.points,
+      dayPoints: row.dayPoints,
       weekPoints: row.weekPoints,
       totalPoints: row.points,
       isMe: row.userId === user?.id,

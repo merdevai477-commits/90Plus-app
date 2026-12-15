@@ -3614,6 +3614,7 @@ model CoachKingSquad {
   id          String            @id @default(uuid())
   userId      String
   gameweekId  String
+  formation   String            @default("4-3-3")
   coachId     String?
   coachLockedAt   DateTime?
   coachPriceMilli Int           @default(0)

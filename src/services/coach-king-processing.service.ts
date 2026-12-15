@@ -56,35 +56,32 @@ function europeConfigs() {
 
 async function discoverFixtures(gameweek: CoachKingGameweek, teamIds: number[]): Promise<Discovered[]> {
   if (teamIds.length === 0) return [];
+  const rows = await prisma.cachedFixture.findMany({
+    where: {
+      matchDate: { gte: gameweek.startAt, lt: gameweek.endAt },
+      OR: [{ homeTeamId: { in: teamIds } }, { awayTeamId: { in: teamIds } }],
+    },
+    select: {
+      fixtureId: true,
+      homeTeamId: true,
+      awayTeamId: true,
+      homeTeamName: true,
+      awayTeamName: true,
+      matchDate: true,
+      status: true,
+    },
+  });
   const found = new Map<number, Discovered>();
-  for (const cfg of europeConfigs()) {
-    const rows = await prisma.cachedFixture.findMany({
-      where: {
-        leagueId: cfg.competitionLeagueId,
-        matchDate: { gte: gameweek.startAt, lt: gameweek.endAt },
-        OR: [{ homeTeamId: { in: teamIds } }, { awayTeamId: { in: teamIds } }],
-      },
-      select: {
-        fixtureId: true,
-        homeTeamId: true,
-        awayTeamId: true,
-        homeTeamName: true,
-        awayTeamName: true,
-        matchDate: true,
-        status: true,
-      },
+  for (const row of rows) {
+    found.set(row.fixtureId, {
+      fixtureId: row.fixtureId,
+      homeTeamId: row.homeTeamId,
+      awayTeamId: row.awayTeamId,
+      homeTeamName: row.homeTeamName,
+      awayTeamName: row.awayTeamName,
+      kickoffAt: row.matchDate,
+      status: row.status,
     });
-    for (const row of rows) {
-      found.set(row.fixtureId, {
-        fixtureId: row.fixtureId,
-        homeTeamId: row.homeTeamId,
-        awayTeamId: row.awayTeamId,
-        homeTeamName: row.homeTeamName,
-        awayTeamName: row.awayTeamName,
-        kickoffAt: row.matchDate,
-        status: row.status,
-      });
-    }
   }
   return [...found.values()];
 }

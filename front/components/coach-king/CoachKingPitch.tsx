@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 
-import type { CkCoach, CkPlayer } from '../../services/coachKing.service';
+import { CK_FORMATIONS, type CkCoach, type CkFormation, type CkPlayer } from '../../services/coachKing.service';
 import { useResolvedAppScheme } from '../../hooks/useResolvedAppScheme';
 import { useAppFont } from '../../utils/fontSetup';
 import { getCoachKingTheme, type CoachKingTheme } from './theme';
@@ -22,11 +22,46 @@ export const CK_ROWS = [
   ['gk'],
 ] as const;
 
-const ROW_GAP = [38, 24, 8, 0];
+export const CK_FORMATION_ROWS: Record<CkFormation, readonly (readonly string[])[]> = {
+  '4-3-3': [
+    ['lw', 'st', 'rw'],
+    ['cm1', 'cm2', 'cm3'],
+    ['lb', 'cb1', 'cb2', 'rb'],
+    ['gk'],
+  ],
+  '4-4-2': [
+    ['st1', 'st2'],
+    ['lm', 'cm1', 'cm2', 'rm'],
+    ['lb', 'cb1', 'cb2', 'rb'],
+    ['gk'],
+  ],
+  '3-5-2': [
+    ['st1', 'st2'],
+    ['lm', 'cm1', 'cm2', 'cm3', 'rm'],
+    ['cb1', 'cb2', 'cb3'],
+    ['gk'],
+  ],
+  '4-2-3-1': [
+    ['st'],
+    ['lw', 'am', 'rw'],
+    ['dm1', 'dm2'],
+    ['lb', 'cb1', 'cb2', 'rb'],
+    ['gk'],
+  ],
+};
+
+function rowGapFor(count: number): number {
+  if (count >= 5) return 4;
+  if (count === 4) return 8;
+  if (count === 3) return 24;
+  if (count === 2) return 44;
+  return 0;
+}
 
 const LABELS: Record<string, string> = {
-  lw: 'LW', st: 'ST', rw: 'RW', cm1: 'CM', cm2: 'CM', cm3: 'CM',
-  lb: 'LB', cb1: 'CB', cb2: 'CB', rb: 'RB', gk: 'GK',
+  lw: 'LW', st: 'ST', st1: 'ST', st2: 'ST', rw: 'RW',
+  am: 'AM', lm: 'LM', cm1: 'CM', cm2: 'CM', cm3: 'CM', rm: 'RM', dm1: 'DM', dm2: 'DM',
+  lb: 'LB', cb1: 'CB', cb2: 'CB', cb3: 'CB', rb: 'RB', gk: 'GK',
 };
 
 export type CkPitchSlot = { slotKey: string; player: CkPlayer; locked?: boolean; points?: number };
@@ -47,6 +82,7 @@ type Props = {
   closed?: boolean;
   onSlot?: (slotKey: string) => void;
   onCoach?: () => void;
+  onFormationChange?: (formation: CkFormation) => void;
 };
 
 export function CoachKingPitch({
@@ -61,6 +97,7 @@ export function CoachKingPitch({
   closed = false,
   onSlot,
   onCoach,
+  onFormationChange,
 }: Props) {
   const { width } = useWindowDimensions();
   const s = (value: number) => (value * Math.min(width, 520)) / DESIGN_WIDTH;
@@ -72,7 +109,11 @@ export function CoachKingPitch({
   const row = isAr ? 'row-reverse' : 'row';
   const avatar = s(46);
   const blob = s(56);
-  const formationLabel = coach ? formation : pickFormation;
+  const activeFormation: CkFormation = (CK_FORMATIONS as readonly string[]).includes(formation)
+    ? (formation as CkFormation)
+    : '4-3-3';
+  const formationRows = CK_FORMATION_ROWS[activeFormation];
+  const formationLabel = activeFormation || pickFormation;
   const coachName = coach?.name ?? pickCoach;
   return (
     <View>
@@ -150,22 +191,55 @@ export function CoachKingPitch({
         </View>
       </Pressable>
 
-      <View style={[styles.pitchWrap, { marginTop: s(14), minHeight: s(600) }]}>
+      {!readOnly && onFormationChange ? (
+        <View style={[styles.formationRow, { marginHorizontal: s(16), marginTop: s(10), columnGap: s(8) }]}>
+          {CK_FORMATIONS.map((fmt) => {
+            const active = fmt === activeFormation;
+            return (
+              <Pressable
+                key={fmt}
+                onPress={() => onFormationChange(fmt)}
+                disabled={closed}
+                testID={`ck-formation-${fmt}`}
+                style={[
+                  styles.formationPill,
+                  {
+                    backgroundColor: active ? theme.secondary : theme.formationBg,
+                    borderColor: active ? theme.secondary : theme.formationBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.formationPillTxt,
+                    { fontFamily: fontSemi, color: active ? '#FFFFFF' : theme.formationText },
+                  ]}
+                >
+                  {fmt}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
+      <View style={[styles.pitchWrap, { marginTop: s(12), minHeight: s(600) }]}>
         <Image source={PITCH} style={StyleSheet.absoluteFill} contentFit="cover" />
         <LinearGradient
           colors={[...theme.pitchFade]}
           locations={[0, 0.28, 0.78, 1]}
           style={StyleSheet.absoluteFill}
         />
-        <View style={{ paddingTop: s(30), rowGap: s(26) }}>
-          {CK_ROWS.map((keys, index) => (
-            <View key={keys.join('-')} style={[styles.row, { columnGap: s(ROW_GAP[index] ?? 8) }]}>
+        <View style={{ paddingTop: s(24), rowGap: formationRows.length >= 5 ? s(14) : s(26) }}>
+          {formationRows.map((keys) => (
+            <View key={keys.join('-')} style={[styles.row, { columnGap: s(rowGapFor(keys.length)) }]}>
               {keys.map((key) => (
                 <SlotCard
                   key={key}
                   slotKey={key}
                   slot={byKey.get(key) ?? null}
                   s={s}
+                  compact={keys.length >= 5}
                   readOnly={readOnly}
                   closed={closed}
                   fontSemi={fontSemi}
@@ -185,6 +259,7 @@ type SlotCardProps = {
   slotKey: string;
   slot: CkPitchSlot | null;
   s: (value: number) => number;
+  compact?: boolean;
   readOnly: boolean;
   closed: boolean;
   fontSemi: string;
@@ -192,10 +267,10 @@ type SlotCardProps = {
   onPress?: (slotKey: string) => void;
 };
 
-const SlotCard = memo(function SlotCard({ slotKey, slot, s, readOnly, closed, fontSemi, theme, onPress }: SlotCardProps) {
+const SlotCard = memo(function SlotCard({ slotKey, slot, s, compact = false, readOnly, closed, fontSemi, theme, onPress }: SlotCardProps) {
   const player = slot?.player ?? null;
   const locked = slot?.locked === true;
-  const cardW = s(97);
+  const cardW = s(compact ? 80 : 97);
   const face = s(52);
   const ptsH = s(18);
   const ptsGap = s(4);
@@ -413,4 +488,20 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.2)',
   },
   pointsTxt: { color: '#fff' },
+  formationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formationPill: {
+    flex: 1,
+    height: 32,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  formationPillTxt: {
+    fontSize: 12,
+  },
 });

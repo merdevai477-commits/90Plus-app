@@ -10,16 +10,23 @@ import { Prisma, type CoachKingGameweek } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { logger } from '../utils/logger';
 import {
+  CK_DEFAULT_FORMATION,
+  CK_FORMATION_KEYS,
   CK_WEEKLY_BUDGET_MILLI,
   COACH_KING_SLOTS,
+  coachKingFormationSlots,
   coachKingRemainingMilli,
   coachKingSlot,
   coachKingSlotAccepts,
   formatCoachKingMoney,
   inspectCoachKingSquad,
+  isCoachKingFormation,
+  normalizeCoachKingFormation,
+  type CkFormation,
   type CkLine,
   type CkSquadIssue,
 } from './coach-king-scoring';
+import { cairoDayKey, cairoDayRange, cairoWeekBounds } from './king-prediction-rules';
 import { XP_VALUES } from './xp.service';
 import {
   TSF_EUROPE_LEAGUE_KEYS,
@@ -43,7 +50,9 @@ export type CkErrorCode =
   | 'SQUAD_LOCKED'
   | 'SLOT_LOCKED'
   | 'PLAYER_NOT_FOUND'
-  | 'COACH_NOT_FOUND';
+  | 'COACH_NOT_FOUND'
+  | 'NOT_PLAYING_TODAY'
+  | 'BAD_FORMATION';
 
 export class CoachKingError extends Error {
   constructor(public readonly code: CkErrorCode, message: string) {
@@ -61,6 +70,7 @@ const MIGRATION_FILE = path.join(process.cwd(), 'prisma/migrations/2026102603000
 const SLOT_LOCK_MIGRATION_FILE = path.join(process.cwd(), 'prisma/migrations/20261026160000_coach_king_slot_lock/migration.sql');
 const SQUAD_LOCK_MIGRATION_FILE = path.join(process.cwd(), 'prisma/migrations/20261112190000_squad_lock_7_days/migration.sql');
 const QUARTER_MILLION_MIGRATION_FILE = path.join(process.cwd(), 'prisma/migrations/20261215220000_coach_king_quarter_million/migration.sql');
+const DAILY_FORMATION_MIGRATION_FILE = path.join(process.cwd(), 'prisma/migrations/20261215230000_coach_king_daily_formations/migration.sql');
 
 function migrationStatements(sql: string): string[] {
   const body = sql
@@ -165,6 +175,27 @@ async function ensureQuarterMillionScale(): Promise<void> {
   quarterMillionReady = true;
 }
 
+let formationColumnReady = false;
+
+async function ensureFormationColumn(): Promise<void> {
+  if (formationColumnReady) return;
+  const cols = await prisma.$queryRawUnsafe<Array<{ attname: string }>>(
+    `SELECT a.attname
+     FROM pg_attribute a
+     JOIN pg_class c ON c.oid = a.attrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relname = 'coach_king_squads'
+       AND a.attname = 'formation'
+       AND a.attnum > 0 AND NOT a.attisdropped`,
+  );
+  if (cols.length === 0) {
+    await prisma.$executeRawUnsafe(fs.readFileSync(DAILY_FORMATION_MIGRATION_FILE, 'utf8'));
+    logger.info('[CoachKing] added formation column to coach_king_squads');
+  }
+  formationColumnReady = true;
+}
+
 /** Create the fantasy tables when this deploy's migration did not land. */
 export function ensureCoachKingSchema(): Promise<void> {
   if (!schemaReady) {
@@ -181,6 +212,7 @@ export function ensureCoachKingSchema(): Promise<void> {
       await ensureSlotLockColumns();
       await ensureSquadLockColumns();
       await ensureQuarterMillionScale();
+      await ensureFormationColumn();
     })().catch((error) => {
       schemaReady = null;
       throw error;
@@ -223,40 +255,105 @@ async function requireUser(clerkUserId: string) {
   return user;
 }
 
-/** Ensure a wallet row exists. Balance is set only on create (weekly budget is applied elsewhere). */
+/** Ensure a wallet row exists with a fresh 100M daily budget (unused balance never carries over). */
 async function ensureWallet(userId: string) {
   return prisma.coachKingWallet.upsert({
     where: { userId },
     create: { userId, balanceMilli: CK_WEEKLY_BUDGET_MILLI },
-    update: {},
+    update: { balanceMilli: CK_WEEKLY_BUDGET_MILLI },
   });
 }
 
+const INACTIVE_MATCH_STATUSES = ['PST', 'CANC', 'ABD', 'AWD', 'WO'];
+const OPEN_MATCH_STATUSES = new Set(['NS', 'TBD']);
+
+/**
+ * Daily Round key for Africa/Cairo calendar day (DST-aware via king-prediction-rules).
+ * Uses `day-YYYY-MM-DD` so historical weekly rows (`YYYY-Www`) stay untouched.
+ */
+export function coachKingDailyKey(now: Date = new Date()): string {
+  return `day-${cairoDayKey(now)}`;
+}
+
+/**
+ * Idempotent daily round lookup/creation for the current Africa/Cairo calendar day.
+ */
 export async function ensureCoachKingGameweek(now: Date = new Date()): Promise<CoachKingGameweek> {
-  const window = tsfGameweekWindow(now);
-  const existing = await prisma.coachKingGameweek.findUnique({ where: { weekKey: window.weekKey } });
+  const dayKey = cairoDayKey(now);
+  const weekKey = `day-${dayKey}`;
+  const existing = await prisma.coachKingGameweek.findUnique({ where: { weekKey } });
   if (existing) return existing;
 
-  const first = await prisma.cachedFixture.findFirst({
-    where: {
-      leagueId: { in: europeLeagueIds() },
-      matchDate: { gte: window.startAt, lt: window.endAt },
-      status: { notIn: ['PST', 'CANC', 'ABD', 'AWD', 'WO', 'TBD'] },
-    },
-    orderBy: { matchDate: 'asc' },
-    select: { matchDate: true },
-  });
-  const lockAt = first?.matchDate ?? window.endAt;
+  const { start, end } = cairoDayRange(dayKey);
   try {
     return await prisma.coachKingGameweek.create({
-      data: { weekKey: window.weekKey, startAt: window.startAt, endAt: window.endAt, lockAt },
+      data: { weekKey, startAt: start, endAt: end, lockAt: end },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      return prisma.coachKingGameweek.findUniqueOrThrow({ where: { weekKey: window.weekKey } });
+      return prisma.coachKingGameweek.findUniqueOrThrow({ where: { weekKey } });
     }
     throw error;
   }
+}
+
+/**
+ * Idempotent server-side daily reset: retires any `isLive` squads from previous
+ * days so they stay archived for history/rankings, and resets wallets to 100M.
+ * Safe to call repeatedly and on server restart.
+ */
+let lastRetiredRoundId: string | null = null;
+export async function retirePastDailyRounds(todayRound: CoachKingGameweek, _now: Date = new Date()): Promise<number> {
+  if (lastRetiredRoundId === todayRound.id) return 0;
+  const retired = await prisma.$transaction(async (tx) => {
+    const res = await tx.coachKingSquad.updateMany({
+      where: { isLive: true, gameweekId: { not: todayRound.id } },
+      data: { isLive: false },
+    });
+    if (res.count > 0) {
+      await tx.coachKingWallet.updateMany({
+        data: { balanceMilli: CK_WEEKLY_BUDGET_MILLI },
+      });
+    }
+    return res.count;
+  });
+  lastRetiredRoundId = todayRound.id;
+  if (retired > 0) {
+    invalidateBoard();
+    logger.info(`[CoachKing] daily reset retired=${retired} round=${todayRound.weekKey}`);
+  }
+  return retired;
+}
+
+/**
+ * Returns the set of teamIds playing a valid (non-postponed/cancelled) match
+ * during `round` (today in Africa/Cairo), and which of those teams' matches
+ * have already kicked off.
+ */
+export async function dailyTeamMatchStatus(
+  round: CoachKingGameweek,
+  now: Date = new Date(),
+): Promise<{ playingTeamIds: Set<number>; startedTeamIds: Set<number> }> {
+  const fixtures = await prisma.cachedFixture.findMany({
+    where: {
+      matchDate: { gte: round.startAt, lt: round.endAt },
+      status: { notIn: INACTIVE_MATCH_STATUSES },
+    },
+    select: { homeTeamId: true, awayTeamId: true, matchDate: true, status: true },
+  });
+  const playingTeamIds = new Set<number>();
+  const startedTeamIds = new Set<number>();
+  for (const fx of fixtures) {
+    playingTeamIds.add(fx.homeTeamId);
+    playingTeamIds.add(fx.awayTeamId);
+    const status = (fx.status ?? '').trim().toUpperCase();
+    const kickedOff = fx.matchDate.getTime() <= now.getTime() || (status !== '' && !OPEN_MATCH_STATUSES.has(status));
+    if (kickedOff) {
+      startedTeamIds.add(fx.homeTeamId);
+      startedTeamIds.add(fx.awayTeamId);
+    }
+  }
+  return { playingTeamIds, startedTeamIds };
 }
 
 function displayName(row: { nameAr: string; nameEn: string | null }, lang: CkLanguage): string {
@@ -327,7 +424,7 @@ function coachDto(row: {
   };
 }
 
-const LIST_TTL_MS = 10 * 60_000;
+const LIST_TTL_MS = 2 * 60_000;
 const LIST_LIMIT = 1000;
 
 function searchWhere(q: string) {
@@ -352,44 +449,69 @@ async function cachedList<T>(key: string | null, load: () => Promise<T[]>): Prom
   return rows;
 }
 
-export async function listCoachKingPlayers(line: string, lang: CkLanguage, query: string) {
+export async function listCoachKingPlayers(line: string, lang: CkLanguage, query: string, now: Date = new Date()) {
   await ensureCoachKingSchema();
   const wanted = line.toUpperCase();
   if (!['GK', 'DEF', 'MID', 'FWD'].includes(wanted)) {
     throw new CoachKingError('BAD_SLOT', 'Line is not available');
   }
+  const round = await ensureCoachKingGameweek(now);
+  const { playingTeamIds, startedTeamIds } = await dailyTeamMatchStatus(round, now);
+  if (playingTeamIds.size === 0) return [];
+
   const q = query.trim();
-  return cachedList(q ? null : `${CK_LIST_CACHE_PREFIX}players:${wanted}:${lang}`, async () => {
-    if (await prisma.coachKingPlayer.count({ where: { line: wanted as CkLine, active: true } }) === 0) {
-      await ensureCoachKingPool().catch((error) => {
-        logger.warn(`[CoachKing] pool sync failed: ${(error as Error)?.message}`);
+  const rows = await cachedList(
+    q ? null : `${CK_LIST_CACHE_PREFIX}daily:${round.weekKey}:players:${wanted}:${lang}`,
+    async () => {
+      if (await prisma.coachKingPlayer.count({ where: { line: wanted as CkLine, active: true } }) === 0) {
+        await ensureCoachKingPool().catch((error) => {
+          logger.warn(`[CoachKing] pool sync failed: ${(error as Error)?.message}`);
+        });
+      }
+      const list = await prisma.coachKingPlayer.findMany({
+        where: {
+          active: true,
+          line: wanted as CkLine,
+          teamId: { in: [...playingTeamIds] },
+          ...searchWhere(q),
+        },
+        orderBy: [{ priceMilli: 'desc' }, { nameAr: 'asc' }],
+        take: LIST_LIMIT,
       });
-    }
-    const rows = await prisma.coachKingPlayer.findMany({
-      where: { active: true, line: wanted as CkLine, ...searchWhere(q) },
-      orderBy: [{ priceMilli: 'desc' }, { nameAr: 'asc' }],
-      take: LIST_LIMIT,
-    });
-    return rows.map((row) => playerDto(row, lang));
-  });
+      return list.map((row) => playerDto(row, lang));
+    },
+  );
+  return rows.map((row) => ({ ...row, matchStarted: startedTeamIds.has(row.teamId) }));
 }
 
-export async function listCoachKingCoaches(lang: CkLanguage, query: string) {
+export async function listCoachKingCoaches(lang: CkLanguage, query: string, now: Date = new Date()) {
   await ensureCoachKingSchema();
+  const round = await ensureCoachKingGameweek(now);
+  const { playingTeamIds, startedTeamIds } = await dailyTeamMatchStatus(round, now);
+  if (playingTeamIds.size === 0) return [];
+
   const q = query.trim();
-  return cachedList(q ? null : `${CK_LIST_CACHE_PREFIX}coaches:${lang}`, async () => {
-    if (await prisma.coachKingCoach.count({ where: { active: true } }) === 0) {
-      await ensureCoachKingPool().catch((error) => {
-        logger.warn(`[CoachKing] pool sync failed: ${(error as Error)?.message}`);
+  const rows = await cachedList(
+    q ? null : `${CK_LIST_CACHE_PREFIX}daily:${round.weekKey}:coaches:${lang}`,
+    async () => {
+      if (await prisma.coachKingCoach.count({ where: { active: true } }) === 0) {
+        await ensureCoachKingPool().catch((error) => {
+          logger.warn(`[CoachKing] pool sync failed: ${(error as Error)?.message}`);
+        });
+      }
+      const list = await prisma.coachKingCoach.findMany({
+        where: {
+          active: true,
+          teamId: { in: [...playingTeamIds] },
+          ...searchWhere(q),
+        },
+        orderBy: [{ priceMilli: 'desc' }, { nameAr: 'asc' }],
+        take: LIST_LIMIT,
       });
-    }
-    const rows = await prisma.coachKingCoach.findMany({
-      where: { active: true, ...searchWhere(q) },
-      orderBy: [{ priceMilli: 'desc' }, { nameAr: 'asc' }],
-      take: LIST_LIMIT,
-    });
-    return rows.map((row) => coachDto(row, lang));
-  });
+      return list.map((row) => coachDto(row, lang));
+    },
+  );
+  return rows.map((row) => ({ ...row, matchStarted: startedTeamIds.has(row.teamId) }));
 }
 
 const SQUAD_INCLUDE = { coach: true, slots: { include: { player: true } } } as const;
@@ -410,32 +532,17 @@ function squadCost(squad: LoadedSquad | null): number {
   return squad.slots.reduce((sum, slot) => sum + slotCost(slot), 0) + coachCost(squad);
 }
 
-/** The live squad is the one the user edits. Older week rows stay for history. */
-async function loadSquad(userId: string, _gameweek: CoachKingGameweek, _now: Date = new Date()): Promise<LoadedSquad | null> {
-  const live = await prisma.coachKingSquad.findFirst({
-    where: { userId, isLive: true },
-    include: SQUAD_INCLUDE,
-  });
-  if (live) return live;
-  const previous = await prisma.coachKingSquad.findFirst({
-    where: { userId },
-    orderBy: { createdAt: 'desc' },
-    include: SQUAD_INCLUDE,
-  });
-  if (!previous) return null;
-  await prisma.coachKingSquad.update({
-    where: { id: previous.id },
-    data: { isLive: true, unlocksAt: null },
-  });
-  return prisma.coachKingSquad.findFirst({
-    where: { id: previous.id },
+/** Daily competition: each Cairo day starts with a clean empty squad. Past rounds stay in DB for history. */
+async function loadSquad(userId: string, gameweek: CoachKingGameweek, _now: Date = new Date()): Promise<LoadedSquad | null> {
+  return prisma.coachKingSquad.findUnique({
+    where: { userId_gameweekId: { userId, gameweekId: gameweek.id } },
     include: SQUAD_INCLUDE,
   });
 }
 
-/** Weekly lineup copies are retired. The live squad persists across Tuesdays. */
-export async function carryOverCoachKingSquads(_gameweek: CoachKingGameweek, _now: Date = new Date()): Promise<number> {
-  return 0;
+/** Daily competition never carries over yesterday's squad; retires old live squads idempotently. */
+export async function carryOverCoachKingSquads(gameweek: CoachKingGameweek, now: Date = new Date()): Promise<number> {
+  return retirePastDailyRounds(gameweek, now);
 }
 
 type CkScoreMember = {
@@ -591,12 +698,12 @@ function squadDto(
   _gameweek: CoachKingGameweek,
   lang: CkLanguage,
   scores: Awaited<ReturnType<typeof pointsByPlayer>>,
-  now: Date = new Date(),
+  _now: Date = new Date(),
   members: CkOpenMember[] = [],
   predictionPoints = 0,
+  startedTeamIds: ReadonlySet<number> = new Set(),
 ) {
-  const locked = squad ? isSquadEditLocked(squad.unlocksAt, now) : false;
-  const dirty = squad ? squadDirty(squad, members) : false;
+  const formation = normalizeCoachKingFormation(squad?.formation);
   const scoringPlayers = new Set(members.map((member) => member.playerId).filter((id): id is string => id != null));
   const scoringCoach = members.some((member) => member.slotKey == null && member.coachId != null && member.coachId === squad?.coachId);
   const playerPoints = (squad?.slots ?? []).reduce((sum, slot) => {
@@ -605,25 +712,26 @@ function squadDto(
   }, 0);
   const squadBasePoints = squad?.confirmedAt ? playerPoints + (scoringCoach || !squad?.coachId ? (squad?.coachId ? scores.coach : 0) : 0) : 0;
   return {
+    formation,
     confirmed: squad?.confirmedAt != null,
     spentMilli: squadCost(squad),
     points: squadBasePoints + (squad?.confirmedAt ? predictionPoints : 0),
     predictionPoints: squad?.confirmedAt ? predictionPoints : 0,
-    lockedUntil: squad?.unlocksAt?.toISOString() ?? null,
-    dirty,
-    readyToEdit: !locked,
+    lockedUntil: null,
+    dirty: false,
+    readyToEdit: true,
     coach: squad?.coach
       ? {
         ...coachDto(squad.coach, lang),
         pricePaidMilli: coachCost(squad),
-        locked,
+        locked: startedTeamIds.has(squad.coach.teamId),
         points: scores.coach,
       }
       : null,
     slots: (squad?.slots ?? []).map((slot) => ({
       slotKey: slot.slotKey,
-      label: coachKingSlot(slot.slotKey)?.label ?? slot.slotKey,
-      locked,
+      label: coachKingSlot(slot.slotKey, formation)?.label ?? slot.slotKey,
+      locked: startedTeamIds.has(slot.player.teamId),
       pricePaidMilli: slotCost(slot),
       points: scores.players.get(slot.playerId) ?? 0,
       player: playerDto(slot.player, lang),
@@ -639,7 +747,11 @@ export async function getCoachKingHome(clerkUserId: string, lang: CkLanguage, no
     ensureWallet(user.id),
     ensureCoachKingGameweek(now),
   ]);
-  const squad = await loadSquad(user.id, gameweek, now);
+  await retirePastDailyRounds(gameweek, now).catch(() => 0);
+  const [squad, teamStatus] = await Promise.all([
+    loadSquad(user.id, gameweek, now),
+    dailyTeamMatchStatus(gameweek, now),
+  ]);
   const rawMembers = squad
     ? await prisma.coachKingMembership.findMany({
       where: { squadId: squad.id, removedAt: null },
@@ -676,7 +788,7 @@ export async function getCoachKingHome(clerkUserId: string, lang: CkLanguage, no
   const predictionPoints = predMap.get(user.id)?.week ?? 0;
   const reserved = squadCost(squad);
   const remaining = coachKingRemainingMilli(wallet.balanceMilli, reserved);
-  const picksOpen = !isSquadEditLocked(squad?.unlocksAt, now);
+  const picksOpen = now < gameweek.endAt;
 
   return {
     user: {
@@ -696,13 +808,15 @@ export async function getCoachKingHome(clerkUserId: string, lang: CkLanguage, no
     gameweek: {
       id: gameweek.id,
       weekKey: gameweek.weekKey,
+      dayKey: cairoDayKey(now),
       startAt: gameweek.startAt.toISOString(),
       endAt: gameweek.endAt.toISOString(),
       status: gameweek.status,
       locked: !picksOpen,
       showTimer: coachKingTimerVisible(picksOpen),
+      playingTeamsCount: teamStatus.playingTeamIds.size,
     },
-    squad: squadDto(squad, gameweek, lang, scores, now, members, predictionPoints),
+    squad: squadDto(squad, gameweek, lang, scores, now, members, predictionPoints, teamStatus.startedTeamIds),
   };
 }
 
@@ -730,7 +844,66 @@ function draftOf(squad: LoadedSquad) {
   }));
 }
 
-/** Confirm one pick. It stays locked in its slot until the gameweek ends. */
+/**
+ * Switch formation for today's daily squad (4-3-3, 4-4-2, 3-5-2, 4-2-3-1).
+ * Slots that don't exist in the new formation are cleared unless their club's
+ * match has already kicked off today.
+ */
+export async function setCoachKingFormation(
+  clerkUserId: string,
+  formationRaw: string,
+  lang: CkLanguage,
+  now: Date = new Date(),
+) {
+  await ensureCoachKingSchema();
+  if (!isCoachKingFormation(formationRaw)) {
+    throw new CoachKingError('BAD_FORMATION', 'Unsupported formation');
+  }
+  const formation: CkFormation = formationRaw;
+  const user = await requireUser(clerkUserId);
+  const gameweek = await ensureCoachKingGameweek(now);
+  const [squad, teamStatus] = await Promise.all([
+    openSquad(user.id, gameweek, now),
+    dailyTeamMatchStatus(gameweek, now),
+  ]);
+  if (normalizeCoachKingFormation(squad.formation) === formation) {
+    return getCoachKingHome(clerkUserId, lang, now);
+  }
+
+  const allowedKeys = new Set(CK_FORMATION_KEYS[formation]);
+  const toRemove = squad.slots.filter((slot) => !allowedKeys.has(slot.slotKey));
+  for (const slot of toRemove) {
+    if (teamStatus.startedTeamIds.has(slot.player.teamId)) {
+      throw new CoachKingError('MATCH_STARTED', 'Cannot drop a player whose match has already started');
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT 1 FROM "coach_king_squads" WHERE id = ${squad.id} FOR UPDATE`;
+    if (toRemove.length > 0) {
+      const removeKeys = toRemove.map((s) => s.slotKey);
+      await tx.coachKingSquadSlot.deleteMany({
+        where: { squadId: squad.id, slotKey: { in: removeKeys } },
+      });
+      await tx.coachKingMembership.updateMany({
+        where: { squadId: squad.id, slotKey: { in: removeKeys }, removedAt: null },
+        data: { removedAt: now },
+      });
+    }
+    const keptCost = squad.slots
+      .filter((slot) => allowedKeys.has(slot.slotKey))
+      .reduce((sum, slot) => sum + slotCost(slot), 0) + coachCost(squad);
+    await tx.coachKingSquad.update({
+      where: { id: squad.id },
+      data: { formation, spentMilli: keptCost },
+    });
+  });
+
+  invalidateBoard();
+  return getCoachKingHome(clerkUserId, lang, now);
+}
+
+/** Daily pick: only players playing today before kickoff. Immediately confirmed & locks at kickoff. */
 export async function pickCoachKingSlot(
   clerkUserId: string,
   input: { slotKey: string; playerId: string },
@@ -740,22 +913,28 @@ export async function pickCoachKingSlot(
   await ensureCoachKingSchema();
   const user = await requireUser(clerkUserId);
   const [wallet, gameweek] = await Promise.all([ensureWallet(user.id), ensureCoachKingGameweek(now)]);
-  const spec = coachKingSlot(input.slotKey);
-  if (!spec) throw new CoachKingError('BAD_SLOT', 'Unknown slot');
+  const [squad, teamStatus] = await Promise.all([
+    openSquad(user.id, gameweek, now),
+    dailyTeamMatchStatus(gameweek, now),
+  ]);
+  const formation = normalizeCoachKingFormation(squad.formation);
+  const spec = coachKingSlot(input.slotKey, formation);
+  if (!spec) throw new CoachKingError('BAD_SLOT', 'Unknown slot for this formation');
 
   const player = await prisma.coachKingPlayer.findFirst({ where: { id: input.playerId, active: true } });
   if (!player) throw new CoachKingError('PLAYER_NOT_FOUND', 'Player is not in the pool');
   if (player.line !== spec.line || !coachKingSlotAccepts(spec.key, player.position)) {
     throw new CoachKingError('WRONG_LINE', 'Player does not fit this slot');
   }
-
-  const squad = await openSquad(user.id, gameweek, now);
-  if (isSquadEditLocked(squad.unlocksAt, now)) throw new CoachKingError('SQUAD_LOCKED', 'Your squad is locked');
+  if (!teamStatus.playingTeamIds.has(player.teamId)) {
+    throw new CoachKingError('NOT_PLAYING_TODAY', 'Player does not have a match today');
+  }
+  if (teamStatus.startedTeamIds.has(player.teamId)) {
+    throw new CoachKingError('MATCH_STARTED', 'Player match has already started');
+  }
 
   await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT 1 FROM "coach_king_squads" WHERE id = ${squad.id} FOR UPDATE`;
-    const fresh = await tx.coachKingSquad.findUnique({ where: { id: squad.id }, select: { unlocksAt: true, version: true } });
-    if (!fresh || isSquadEditLocked(fresh.unlocksAt, now)) throw new CoachKingError('SQUAD_LOCKED', 'Your squad is locked');
     const lockedRows = await tx.$queryRaw<Array<{
       playerId: string;
       lockedAt: Date | null;
@@ -769,6 +948,9 @@ export async function pickCoachKingSlot(
       FOR UPDATE OF s
     `;
     const current = lockedRows[0] ?? null;
+    if (current && teamStatus.startedTeamIds.has(current.teamId)) {
+      throw new CoachKingError('SLOT_LOCKED', 'This slot is locked because the match has started');
+    }
 
     const keepPrice = current?.playerId === player.id;
     const priceMilli = keepPrice && current
@@ -778,6 +960,7 @@ export async function pickCoachKingSlot(
     next.push({ slotKey: spec.key, playerId: player.id, line: player.line as CkLine, teamId: player.teamId, priceMilli });
     const check = inspectCoachKingSquad({
       slots: next,
+      formation,
       coachPriceMilli: squad.coach ? coachCost(squad) : null,
       coachTeamId: squad.coach?.teamId ?? null,
       balanceMilli: wallet.balanceMilli,
@@ -791,29 +974,65 @@ export async function pickCoachKingSlot(
       create: { squadId: squad.id, slotKey: spec.key, playerId: player.id, priceMilli, lockedAt: null },
       update: { playerId: player.id, priceMilli, lockedAt: null },
     });
+    // Sync scoring membership immediately in daily mode.
+    await tx.coachKingMembership.updateMany({
+      where: { squadId: squad.id, slotKey: spec.key, removedAt: null, playerId: { not: player.id } },
+      data: { removedAt: now },
+    });
+    const activeMember = await tx.coachKingMembership.findFirst({
+      where: { squadId: squad.id, slotKey: spec.key, playerId: player.id, removedAt: null },
+      select: { id: true },
+    });
+    if (!activeMember) {
+      await tx.coachKingMembership.create({
+        data: {
+          squadId: squad.id,
+          slotKey: spec.key,
+          playerId: player.id,
+          selectedAt: now,
+          priceMilli,
+        },
+      });
+    }
     await tx.coachKingSquad.update({
       where: { id: squad.id },
-      data: { spentMilli: check.spentMilli },
+      data: {
+        spentMilli: check.spentMilli,
+        confirmedAt: squad.confirmedAt ?? now,
+        unlocksAt: null,
+      },
     });
   });
   invalidateBoard();
   return getCoachKingHome(clerkUserId, lang, now);
 }
 
-/** Confirm the head coach. Same weekly lock as a player pick. */
+/** Daily head coach pick: only coaches playing today before kickoff. */
 export async function pickCoachKingCoach(clerkUserId: string, coachId: string, lang: CkLanguage, now: Date = new Date()) {
   await ensureCoachKingSchema();
   const user = await requireUser(clerkUserId);
   const [wallet, gameweek] = await Promise.all([ensureWallet(user.id), ensureCoachKingGameweek(now)]);
+  const [squad, teamStatus] = await Promise.all([
+    openSquad(user.id, gameweek, now),
+    dailyTeamMatchStatus(gameweek, now),
+  ]);
   const coach = await prisma.coachKingCoach.findFirst({ where: { id: coachId, active: true } });
   if (!coach) throw new CoachKingError('COACH_NOT_FOUND', 'Coach is not in the pool');
+  if (!teamStatus.playingTeamIds.has(coach.teamId)) {
+    throw new CoachKingError('NOT_PLAYING_TODAY', 'Coach does not have a match today');
+  }
+  if (teamStatus.startedTeamIds.has(coach.teamId)) {
+    throw new CoachKingError('MATCH_STARTED', 'Coach match has already started');
+  }
+  if (squad.coach && teamStatus.startedTeamIds.has(squad.coach.teamId)) {
+    throw new CoachKingError('SLOT_LOCKED', 'Coach is locked because the match has started');
+  }
 
-  const squad = await openSquad(user.id, gameweek, now);
-  if (isSquadEditLocked(squad.unlocksAt, now)) throw new CoachKingError('SQUAD_LOCKED', 'Your squad is locked');
-
+  const formation = normalizeCoachKingFormation(squad.formation);
   const priceMilli = squad.coachId === coach.id ? coachCost(squad) : coach.priceMilli;
   const check = inspectCoachKingSquad({
     slots: draftOf(squad),
+    formation,
     coachPriceMilli: priceMilli,
     coachTeamId: coach.teamId,
     balanceMilli: wallet.balanceMilli,
@@ -822,14 +1041,36 @@ export async function pickCoachKingCoach(clerkUserId: string, coachId: string, l
   });
   if (!check.ok) throw new CoachKingError(check.code, 'Pick was rejected');
 
-  await prisma.coachKingSquad.update({
-    where: { id: squad.id },
-    data: {
-      coachId: coach.id,
-      coachPriceMilli: priceMilli,
-      coachLockedAt: null,
-      spentMilli: check.spentMilli,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.coachKingSquad.update({
+      where: { id: squad.id },
+      data: {
+        coachId: coach.id,
+        coachPriceMilli: priceMilli,
+        coachLockedAt: null,
+        spentMilli: check.spentMilli,
+        confirmedAt: squad.confirmedAt ?? now,
+        unlocksAt: null,
+      },
+    });
+    await tx.coachKingMembership.updateMany({
+      where: { squadId: squad.id, slotKey: null, removedAt: null, coachId: { not: coach.id } },
+      data: { removedAt: now },
+    });
+    const activeCoach = await tx.coachKingMembership.findFirst({
+      where: { squadId: squad.id, slotKey: null, coachId: coach.id, removedAt: null },
+      select: { id: true },
+    });
+    if (!activeCoach) {
+      await tx.coachKingMembership.create({
+        data: {
+          squadId: squad.id,
+          coachId: coach.id,
+          selectedAt: now,
+          priceMilli,
+        },
+      });
+    }
   });
   invalidateBoard();
   return getCoachKingHome(clerkUserId, lang, now);
@@ -990,7 +1231,6 @@ export async function isUserCoachKingSquadFixture(
   const match = await prisma.cachedFixture.findFirst({
     where: {
       fixtureId: apiMatchId,
-      leagueId: { in: europeLeagueIds() },
       matchDate: { gte: gameweek.startAt, lt: gameweek.endAt },
       OR: [{ homeTeamId: { in: teamIds } }, { awayTeamId: { in: teamIds } }],
     },
@@ -1003,8 +1243,8 @@ export async function listCoachKingFixtures(clerkUserId: string, _lang: CkLangua
   const user = await requireUser(clerkUserId);
   const gameweek = await ensureCoachKingGameweek(now);
   const squad = await loadSquad(user.id, gameweek, now);
-  // Fixtures are only shown once the user has completed their 11-player squad,
-  // and only for clubs represented by those 11 selected players.
+  // Fixtures are only shown once the user has completed their 11-player daily squad,
+  // and only for clubs represented by those 11 selected players today.
   if (!squad || squad.slots.length < COACH_KING_SLOTS.length) return [];
 
   const teamIds = [...new Set(squad.slots.map((slot) => slot.player.teamId))];
@@ -1012,7 +1252,6 @@ export async function listCoachKingFixtures(clerkUserId: string, _lang: CkLangua
 
   const rows = await prisma.cachedFixture.findMany({
     where: {
-      leagueId: { in: europeLeagueIds() },
       matchDate: { gte: gameweek.startAt, lt: gameweek.endAt },
       OR: [{ homeTeamId: { in: teamIds } }, { awayTeamId: { in: teamIds } }],
     },
@@ -1045,6 +1284,96 @@ export async function listCoachKingFixtures(clerkUserId: string, _lang: CkLangua
   });
 }
 
+/** Past daily rounds for the current user so historical performance is always preserved and viewable. */
+export async function getCoachKingHistory(
+  clerkUserId: string,
+  _lang: CkLanguage,
+  limit = 14,
+  now: Date = new Date(),
+) {
+  await ensureCoachKingSchema();
+  const user = await requireUser(clerkUserId);
+  const today = await ensureCoachKingGameweek(now);
+  const squads = await prisma.coachKingSquad.findMany({
+    where: { userId: user.id, confirmedAt: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(30, Math.max(1, limit)),
+    include: {
+      gameweek: true,
+      slots: { include: { player: { select: { id: true, teamId: true } } } },
+    },
+  });
+  if (squads.length === 0) return [];
+
+  const gwIds = squads.map((s) => s.gameweekId);
+  const [perfs, coachScores, preds] = await Promise.all([
+    prisma.coachKingPerformance.groupBy({
+      by: ['gameweekId', 'playerId'],
+      where: { gameweekId: { in: gwIds } },
+      _sum: { points: true },
+    }),
+    prisma.coachKingCoachScore.groupBy({
+      by: ['gameweekId', 'coachId'],
+      where: { gameweekId: { in: gwIds } },
+      _sum: { points: true },
+    }),
+    prisma.prediction.findMany({
+      where: { userId: user.id, kingMode: 'winner', isCorrect: true, voidedAt: null },
+      select: { apiMatchId: true, matchDate: true },
+    }),
+  ]);
+  const perfMap = new Map(perfs.map((r) => [`${r.gameweekId}:${r.playerId}`, r._sum.points ?? 0]));
+  const coachMap = new Map(coachScores.map((r) => [`${r.gameweekId}:${r.coachId}`, r._sum.points ?? 0]));
+
+  const predMatchIds = [...new Set(preds.map((p) => p.apiMatchId))];
+  const predFixtures = predMatchIds.length
+    ? await prisma.cachedFixture.findMany({
+      where: { fixtureId: { in: predMatchIds } },
+      select: { fixtureId: true, homeTeamId: true, awayTeamId: true, matchDate: true },
+    })
+    : [];
+  const fxById = new Map(predFixtures.map((f) => [f.fixtureId, f]));
+
+  return squads.map((squad) => {
+    let playerPoints = 0;
+    const teamIds = new Set<number>();
+    for (const slot of squad.slots) {
+      playerPoints += perfMap.get(`${squad.gameweekId}:${slot.playerId}`) ?? 0;
+      teamIds.add(slot.player.teamId);
+    }
+    const coachPoints = squad.coachId ? coachMap.get(`${squad.gameweekId}:${squad.coachId}`) ?? 0 : 0;
+    let predictionPoints = 0;
+    const seenPred = new Set<number>();
+    for (const pred of preds) {
+      if (seenPred.has(pred.apiMatchId)) continue;
+      const fx = fxById.get(pred.apiMatchId);
+      if (!fx) continue;
+      if (fx.matchDate < squad.gameweek.startAt || fx.matchDate >= squad.gameweek.endAt) continue;
+      if (!teamIds.has(fx.homeTeamId) && !teamIds.has(fx.awayTeamId)) continue;
+      seenPred.add(pred.apiMatchId);
+      predictionPoints += XP_VALUES.PREDICTION_WINNER;
+    }
+    const dayKey = squad.gameweek.weekKey.startsWith('day-')
+      ? squad.gameweek.weekKey.slice(4)
+      : squad.gameweek.weekKey;
+    return {
+      roundId: squad.gameweekId,
+      weekKey: squad.gameweek.weekKey,
+      dayKey,
+      isToday: squad.gameweekId === today.id,
+      formation: normalizeCoachKingFormation(squad.formation),
+      playersCount: squad.slots.length,
+      playerPoints,
+      coachPoints,
+      predictionPoints,
+      totalPoints: playerPoints + coachPoints + predictionPoints,
+      status: squad.gameweek.status,
+      startAt: squad.gameweek.startAt.toISOString(),
+      endAt: squad.gameweek.endAt.toISOString(),
+    };
+  });
+}
+
 type BoardRow = {
   userId: string;
   username: string;
@@ -1053,14 +1382,20 @@ type BoardRow = {
   level: number;
   points: number;
   weekPoints: number;
+  dayPoints: number;
   inWeek: boolean;
+  inDay: boolean;
   confirmedAt: Date;
 };
 
-export type CoachKingBoardEntry = Omit<BoardRow, 'inWeek' | 'confirmedAt'> & { rank: number };
+export type CoachKingBoardEntry = Omit<BoardRow, 'inWeek' | 'inDay' | 'confirmedAt'> & { rank: number };
+export type CoachKingBoardPeriod = 'day' | 'week' | 'all';
 
 const BOARD_TTL_MS = 60_000;
-let boardCache: { at: number; value: Promise<{ all: CoachKingBoardEntry[]; week: CoachKingBoardEntry[] }> } | null = null;
+let boardCache: {
+  at: number;
+  value: Promise<{ all: CoachKingBoardEntry[]; week: CoachKingBoardEntry[]; day: CoachKingBoardEntry[] }>;
+} | null = null;
 
 export function invalidateBoard(): void {
   boardCache = null;
@@ -1077,9 +1412,9 @@ function cachedBoard(now: Date = new Date()) {
   return boardCache.value;
 }
 
-export async function coachKingLeaderboard(period: 'week' | 'all', limit = 50, now: Date = new Date()) {
+export async function coachKingLeaderboard(period: CoachKingBoardPeriod, limit = 50, now: Date = new Date()) {
   const board = await cachedBoard(now);
-  const rows = (period === 'week' ? board.week : board.all).slice(0, limit);
+  const rows = (period === 'day' ? board.day : period === 'week' ? board.week : board.all).slice(0, limit);
   const { identityFor, loadFeaturedBadges } = await import('./elite-badge.service');
   const flags = await prisma.user.findMany({
     where: { id: { in: rows.map((row) => row.userId) } },
@@ -1101,34 +1436,41 @@ export async function coachKingLeaderboard(period: 'week' | 'all', limit = 50, n
 /** Global rank for a user even when they fall outside the public leaderboard slice. */
 export async function coachKingUserStanding(
   userId: string,
-  period: 'week' | 'all' = 'week',
+  period: CoachKingBoardPeriod = 'week',
   now: Date = new Date(),
 ): Promise<{ rank: number | null; points: number }> {
   const board = await cachedBoard(now);
-  const rows = period === 'week' ? board.week : board.all;
+  const rows = period === 'day' ? board.day : period === 'week' ? board.week : board.all;
   const idx = rows.findIndex((row) => row.userId === userId);
   if (idx < 0) return { rank: null, points: 0 };
   const row = rows[idx]!;
   return {
     rank: idx + 1,
-    points: period === 'week' ? row.weekPoints : row.points,
+    points: period === 'day' ? row.dayPoints : period === 'week' ? row.weekPoints : row.points,
   };
 }
 
-async function buildBoard(now: Date): Promise<{ all: CoachKingBoardEntry[]; week: CoachKingBoardEntry[] }> {
+async function buildBoard(
+  now: Date,
+): Promise<{ all: CoachKingBoardEntry[]; week: CoachKingBoardEntry[]; day: CoachKingBoardEntry[] }> {
   await ensureCoachKingSchema();
   const current = await ensureCoachKingGameweek(now);
-  const squads = await prisma.coachKingSquad.findMany({
-    where: { confirmedAt: { not: null }, isLive: false },
+  const cairoWeek = cairoWeekBounds(now);
+
+  const allSquads = await prisma.coachKingSquad.findMany({
+    where: { confirmedAt: { not: null } },
     include: {
-      slots: { select: { playerId: true } },
+      gameweek: { select: { id: true, startAt: true, endAt: true } },
+      slots: { include: { player: { select: { id: true, teamId: true } } } },
       user: { select: USER_SELECT },
     },
   });
-  if (squads.length === 0) return { all: [], week: [] };
+  if (allSquads.length === 0) return { all: [], week: [], day: [] };
 
-  const gameweekIds = [...new Set(squads.map((squad) => squad.gameweekId))];
-  const [performances, coachScores] = await Promise.all([
+  const gameweekIds = [...new Set(allSquads.map((squad) => squad.gameweekId))];
+  const userIds = [...new Set(allSquads.map((squad) => squad.userId))];
+
+  const [performances, coachScores, preds] = await Promise.all([
     prisma.coachKingPerformance.groupBy({
       by: ['gameweekId', 'playerId'],
       where: { gameweekId: { in: gameweekIds } },
@@ -1139,17 +1481,65 @@ async function buildBoard(now: Date): Promise<{ all: CoachKingBoardEntry[]; week
       where: { gameweekId: { in: gameweekIds } },
       _sum: { points: true },
     }),
+    prisma.prediction.findMany({
+      where: {
+        userId: { in: userIds },
+        kingMode: 'winner',
+        isCorrect: true,
+        voidedAt: null,
+      },
+      select: { userId: true, apiMatchId: true },
+    }),
   ]);
+
   const playerPoints = new Map(performances.map((row) => [`${row.gameweekId}:${row.playerId}`, row._sum.points ?? 0]));
   const coachPoints = new Map(coachScores.map((row) => [`${row.gameweekId}:${row.coachId}`, row._sum.points ?? 0]));
 
+  const predMatchIds = [...new Set(preds.map((p) => p.apiMatchId))];
+  const predFixtures = predMatchIds.length
+    ? await prisma.cachedFixture.findMany({
+      where: { fixtureId: { in: predMatchIds } },
+      select: { fixtureId: true, homeTeamId: true, awayTeamId: true, matchDate: true },
+    })
+    : [];
+  const fxById = new Map(predFixtures.map((f) => [f.fixtureId, f]));
+  const predsByUser = new Map<string, number[]>();
+  for (const p of preds) {
+    const list = predsByUser.get(p.userId);
+    if (list) list.push(p.apiMatchId);
+    else predsByUser.set(p.userId, [p.apiMatchId]);
+  }
+
   const byUser = new Map<string, BoardRow>();
-  for (const squad of squads) {
+  for (const squad of allSquads) {
     let points = squad.coachId ? coachPoints.get(`${squad.gameweekId}:${squad.coachId}`) ?? 0 : 0;
-    for (const slot of squad.slots) points += playerPoints.get(`${squad.gameweekId}:${slot.playerId}`) ?? 0;
-    const prev = byUser.get(squad.userId);
+    const teamIds = new Set<number>();
+    for (const slot of squad.slots) {
+      points += playerPoints.get(`${squad.gameweekId}:${slot.playerId}`) ?? 0;
+      teamIds.add(slot.player.teamId);
+    }
+
+    // Add correct squad-match prediction points for this round (at most once per match).
+    const userPredIds = predsByUser.get(squad.userId);
+    if (userPredIds?.length && teamIds.size > 0) {
+      const seenPred = new Set<number>();
+      for (const matchId of userPredIds) {
+        if (seenPred.has(matchId)) continue;
+        const fx = fxById.get(matchId);
+        if (!fx) continue;
+        if (fx.matchDate < squad.gameweek.startAt || fx.matchDate >= squad.gameweek.endAt) continue;
+        if (!teamIds.has(fx.homeTeamId) && !teamIds.has(fx.awayTeamId)) continue;
+        seenPred.add(matchId);
+        points += XP_VALUES.PREDICTION_WINNER;
+      }
+    }
+
     const confirmedAt = squad.confirmedAt ?? squad.createdAt;
-    const thisWeek = squad.gameweekId === current.id;
+    const isToday = squad.gameweekId === current.id;
+    const isThisWeek =
+      isToday || (squad.gameweek.startAt >= cairoWeek.start && squad.gameweek.startAt < cairoWeek.end);
+
+    const prev = byUser.get(squad.userId);
     if (!prev) {
       byUser.set(squad.userId, {
         userId: squad.userId,
@@ -1158,106 +1548,34 @@ async function buildBoard(now: Date): Promise<{ all: CoachKingBoardEntry[]; week
         avatar: squad.user.avatar,
         level: squad.user.level,
         points,
-        weekPoints: thisWeek ? points : 0,
-        inWeek: thisWeek,
+        weekPoints: isThisWeek ? points : 0,
+        dayPoints: isToday ? points : 0,
+        inWeek: isThisWeek,
+        inDay: isToday,
         confirmedAt,
       });
     } else {
       prev.points += points;
-      if (thisWeek) {
-        prev.weekPoints = points;
+      if (isThisWeek) {
+        prev.weekPoints += points;
         prev.inWeek = true;
+      }
+      if (isToday) {
+        prev.dayPoints += points;
+        prev.inDay = true;
       }
       if (confirmedAt < prev.confirmedAt) prev.confirmedAt = confirmedAt;
-    }
-  }
-
-  const liveSquads = await prisma.coachKingSquad.findMany({
-    where: { isLive: true, confirmedAt: { not: null } },
-    include: {
-      memberships: { include: { player: { select: { teamId: true } } } },
-      user: { select: USER_SELECT },
-    },
-  });
-  if (liveSquads.length) {
-    const [livePerfs, liveCoach, predPointsMap] = await Promise.all([
-      prisma.coachKingPerformance.findMany({
-        select: { gameweekId: true, playerId: true, fixtureId: true, points: true, fixtureDate: true, createdAt: true },
-      }),
-      prisma.coachKingCoachScore.findMany({
-        select: { gameweekId: true, coachId: true, fixtureId: true, points: true, fixtureDate: true, createdAt: true },
-      }),
-      predictionPointsByUser(
-        liveSquads.map((squad) => ({
-          userId: squad.userId,
-          gameweekId: squad.gameweekId,
-          members: squad.memberships.map((m) => ({
-            playerId: m.playerId,
-            coachId: m.coachId,
-            teamId: m.player?.teamId ?? null,
-            selectedAt: m.selectedAt,
-            removedAt: m.removedAt,
-            legacyThrough: m.legacyThrough,
-          })),
-        })),
-        current,
-      ),
-    ]);
-    for (const squad of liveSquads) {
-      let points = 0;
-      let weekPoints = 0;
-      const seen = new Set<string>();
-      for (const member of squad.memberships) {
-        const rowsForMember = member.playerId
-          ? livePerfs.filter((row) => row.playerId === member.playerId)
-          : liveCoach.filter((row) => row.coachId === member.coachId);
-        for (const row of rowsForMember) {
-          const key = `${row.gameweekId}:${'fixtureId' in row ? row.fixtureId : ''}:${member.playerId ?? member.coachId}`;
-          if (seen.has(key)) continue;
-          if (!performanceCountsForMember(
-            { kickoffAt: row.fixtureDate, createdAt: row.createdAt, gameweekId: row.gameweekId },
-            member,
-            squad.gameweekId,
-          )) continue;
-          seen.add(key);
-          points += row.points;
-          if (row.gameweekId === current.id) weekPoints += row.points;
-        }
-      }
-      const predPts = predPointsMap.get(squad.userId);
-      if (predPts) {
-        points += predPts.total;
-        weekPoints += predPts.week;
-      }
-      const confirmedAt = squad.confirmedAt ?? squad.createdAt;
-      const prev = byUser.get(squad.userId);
-      if (!prev) {
-        byUser.set(squad.userId, {
-          userId: squad.userId,
-          username: squad.user.username,
-          name: squad.user.displayName || squad.user.username,
-          avatar: squad.user.avatar,
-          level: squad.user.level,
-          points,
-          weekPoints,
-          inWeek: true,
-          confirmedAt,
-        });
-      } else {
-        prev.points += points;
-        prev.weekPoints += weekPoints;
-        prev.inWeek = true;
-      }
     }
   }
 
   const rows = [...byUser.values()];
   const ranked = (list: BoardRow[], score: (row: BoardRow) => number): CoachKingBoardEntry[] => list
     .sort((a, b) => score(b) - score(a) || a.confirmedAt.getTime() - b.confirmedAt.getTime())
-    .map(({ inWeek: _inWeek, confirmedAt: _at, ...row }, index) => ({ ...row, rank: index + 1 }));
+    .map(({ inWeek: _inWeek, inDay: _inDay, confirmedAt: _at, ...row }, index) => ({ ...row, rank: index + 1 }));
   return {
     all: ranked([...rows], (row) => row.points),
     week: ranked(rows.filter((row) => row.inWeek), (row) => row.weekPoints),
+    day: ranked(rows.filter((row) => row.inDay), (row) => row.dayPoints),
   };
 }
 

@@ -504,15 +504,17 @@ export const PickCard = memo(function PickCard({
   const box = (b: Box) => ({ position: 'absolute' as const, left: s(b.left), top: s(b.top), width: s(b.width), height: s(b.height) });
   const position = coach ? coachLabel : (row as CkPlayer).position ?? (row as CkPlayer).line ?? '';
   const logo = row.teamLogo ?? null;
+  const started = row.matchStarted === true;
 
   return (
     <TouchableOpacity
       onPress={() => onSelect(row)}
+      disabled={started}
       activeOpacity={0.85}
       accessibilityRole="button"
       accessibilityLabel={`${row.name}. ${row.club}. ${row.priceLabel}`}
       testID={`ck-card-${row.id}`}
-      style={{ width: s(CARD.width), height: s(CARD.height), opacity: affordable ? 1 : 0.5 }}
+      style={{ width: s(CARD.width), height: s(CARD.height), opacity: affordable && !started ? 1 : 0.45 }}
     >
       <Image source={TSF_CARD_ART.under} style={box(TSF_CARD_ART_BOX)} contentFit="fill" />
       <View style={[box(PHOTO_WINDOW), styles.clip]} pointerEvents="none">

@@ -12,9 +12,12 @@ import {
   CK_LEAGUE_KEYS,
   CkApiError,
   coachKingService,
+  type CkBoardPeriod,
   type CkBoardRow,
   type CkCoach,
   type CkFixture,
+  type CkFormation,
+  type CkHistoryRound,
   type CkHome,
   type CkLeagueKey,
   type CkLine,
@@ -25,8 +28,7 @@ import { useResolvedAppScheme } from '../../hooks/useResolvedAppScheme';
 import { useTranslation } from '../../src/i18n';
 import { useAppFont } from '../../utils/fontSetup';
 import { pushPlayerCareer } from '../../utils/openPlayerProfile';
-import { KingEmptyState, KingPeriodTabs } from '../KingOfPredictions/KingBoardList';
-import type { KingPeriod } from '../../services/predictions.service';
+import { KingEmptyState } from '../KingOfPredictions/KingBoardList';
 import { CoachKingBoard } from './CoachKingBoard';
 import { CoachKingCardGrid, type CkPick } from './CoachKingCardGrid';
 import { CoachKingDeadline } from './CoachKingDeadline';
@@ -49,9 +51,9 @@ const EMPTY_HOME: CkHome = {
 };
 
 const LINE_OF: Record<string, CkLine> = {
-  lw: 'FWD', st: 'FWD', rw: 'FWD',
-  cm1: 'MID', cm2: 'MID', cm3: 'MID',
-  lb: 'DEF', cb1: 'DEF', cb2: 'DEF', rb: 'DEF',
+  lw: 'FWD', st: 'FWD', st1: 'FWD', st2: 'FWD', rw: 'FWD',
+  am: 'MID', lm: 'MID', cm1: 'MID', cm2: 'MID', cm3: 'MID', rm: 'MID', dm1: 'MID', dm2: 'MID',
+  lb: 'DEF', cb1: 'DEF', cb2: 'DEF', cb3: 'DEF', rb: 'DEF',
   gk: 'GK',
 };
 
@@ -125,8 +127,9 @@ export default function CoachKingScreen() {
   const [confirming, setConfirming] = useState(false);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [locked, setLocked] = useState<(CkLockedNotice & { player: CkPlayer | null }) | null>(null);
-  const [period, setPeriod] = useState<KingPeriod>('week');
+  const [period, setPeriod] = useState<CkBoardPeriod>('day');
   const [board, setBoard] = useState<CkBoardRow[]>([]);
+  const [history, setHistory] = useState<CkHistoryRound[]>([]);
   const [fixtures, setFixtures] = useState<CkFixture[]>([]);
   const [matchLeague, setMatchLeague] = useState<CkLeagueKey | null>(null);
   const prefetched = useRef<string | null>(null);
@@ -166,7 +169,12 @@ export default function CoachKingScreen() {
     const token = await tokenOf();
     if (!token) return;
     if (next === 'ranking') {
-      setBoard(await coachKingService.getLeaderboard(token, nextPeriod).catch(() => []));
+      const [rows, past] = await Promise.all([
+        coachKingService.getLeaderboard(token, nextPeriod).catch(() => []),
+        coachKingService.getHistory(token, language, 14).catch(() => []),
+      ]);
+      setBoard(rows);
+      setHistory(past);
     }
     if (next === 'matches') {
       setFixtures(await coachKingService.getFixtures(token, language).catch(() => []));
@@ -296,6 +304,21 @@ export default function CoachKingScreen() {
     }
   };
 
+  const onFormationChange = async (nextFormation: CkFormation) => {
+    if (!home || confirming || home.squad.formation === nextFormation) return;
+    const token = await tokenOf();
+    if (!token) return;
+    setConfirming(true);
+    try {
+      setHome(await coachKingService.setFormation(token, language, nextFormation));
+      setError(null);
+    } catch (err) {
+      setError(copy.errors[errorKey(err instanceof CkApiError ? err.reason : null)]);
+    } finally {
+      setConfirming(false);
+    }
+  };
+
   const viewPlayer = (player: CkPlayer) => {
     if (player.externalPlayerId == null) return;
     setPicker(null);
@@ -394,35 +417,10 @@ export default function CoachKingScreen() {
 
           <CoachKingDeadline
             startAt={shown.gameweek.startAt}
-            endAt={shown.squad.lockedUntil ?? shown.gameweek.endAt}
-            locked={closed || !!shown.squad.lockedUntil}
+            endAt={shown.gameweek.endAt}
+            locked={closed}
           />
 
-          {shown.squad.dirty && !closed ? (
-            <Text
-              onPress={() => {
-                void (async () => {
-                  const token = await tokenOf();
-                  if (!token) return;
-                  try {
-                    setHome(await coachKingService.confirmSquad(token, language));
-                  } catch {
-                    setError(copy.errors.generic);
-                  }
-                })();
-              }}
-              style={[
-                styles.tipAction,
-                {
-                  fontFamily: fontBold,
-                  color: theme.secondary,
-                  textAlign: isAr ? 'right' : 'left',
-                },
-              ]}
-            >
-              {copy.confirmSquad}
-            </Text>
-          ) : null}
           {error && home ? <Text style={[styles.error, { fontFamily: fontMed, color: theme.danger }]} testID="ck-error">{error}</Text> : null}
 
           <CoachKingPitch
@@ -431,11 +429,12 @@ export default function CoachKingScreen() {
             coachLabel={copy.coach}
             pickCoach={copy.pickCoach}
             pickFormation={copy.pickFormation}
-            formation={copy.formation}
+            formation={shown.squad.formation ?? copy.formation}
             isAr={isAr}
             closed={closed}
             onSlot={onSlot}
             onCoach={onCoach}
+            onFormationChange={(next) => void onFormationChange(next)}
           />
         </ScrollView>
       ) : null}
@@ -454,21 +453,66 @@ export default function CoachKingScreen() {
             youLabel={copy.you}
             xpLabel={copy.xp}
             periodTabs={(
-              <KingPeriodTabs
-                period={period}
-                weekLabel={copy.week}
-                allLabel={copy.all}
-                onChange={(next) => {
-                  setPeriod(next);
-                  void loadSide('ranking', next);
-                }}
-              />
+              <View style={[styles.periodRow, { flexDirection: row, borderColor: theme.profileBorder, backgroundColor: theme.chipBg }]}>
+                {([
+                  ['day', copy.today],
+                  ['week', copy.week],
+                  ['all', copy.all],
+                ] as const).map(([key, label]) => {
+                  const active = period === key;
+                  return (
+                    <Pressable
+                      key={key}
+                      onPress={() => {
+                        setPeriod(key);
+                        void loadSide('ranking', key);
+                      }}
+                      style={[styles.periodPill, active && { backgroundColor: theme.secondary }]}
+                    >
+                      <Text style={[styles.periodTxt, { fontFamily: fontSemi, color: active ? '#FFFFFF' : theme.muted }]}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
             )}
             empty={(
               <KingEmptyState title={copy.noRanking} actionLabel={copy.tabs.pitch} onAction={() => onTab('pitch')} />
             )}
             onOpen={openOpponent}
           />
+
+          {history.length > 0 ? (
+            <View style={{ marginTop: 22 }}>
+              <Text style={[styles.sectionTitle, { fontFamily: fontBold, color: theme.ink, textAlign: isAr ? 'right' : 'left' }]}>
+                {copy.pastDaysTitle}
+              </Text>
+              <View style={{ rowGap: 10 }}>
+                {history.map((item) => (
+                  <View
+                    key={item.roundId}
+                    style={[
+                      styles.historyCard,
+                      { flexDirection: row, backgroundColor: theme.matchCardBg, borderColor: theme.matchCardBorder },
+                    ]}
+                  >
+                    <View style={{ flex: 1, alignItems: isAr ? 'flex-end' : 'flex-start', rowGap: 3 }}>
+                      <Text style={[styles.historyDate, { fontFamily: fontBold, color: theme.ink }]}>
+                        {item.isToday ? `${copy.today} (${item.dayKey})` : item.dayKey}
+                      </Text>
+                      <Text style={[styles.historyMeta, { fontFamily: fontMed, color: theme.muted }]}>
+                        {`${item.formation} · ${copy.playersPts}: ${item.playerPoints + item.coachPoints} · ${copy.predictionsPts}: ${item.predictionPoints}`}
+                      </Text>
+                    </View>
+                    <View style={[styles.historyPtsPill, { backgroundColor: theme.secondary }]}>
+                      <Text style={[styles.historyPtsTxt, { fontFamily: fontBold }]}>{`${item.totalPoints} ${copy.xp}`}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
         </ScrollView>
       ) : null}
 
@@ -616,5 +660,46 @@ const styles = StyleSheet.create({
     fontSize: 18,
     marginTop: 8,
     marginBottom: 14,
+  },
+  periodRow: {
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    marginBottom: 12,
+    columnGap: 4,
+  },
+  periodPill: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  periodTxt: {
+    fontSize: 13,
+  },
+  historyCard: {
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  historyDate: {
+    fontSize: 14,
+  },
+  historyMeta: {
+    fontSize: 12,
+  },
+  historyPtsPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  historyPtsTxt: {
+    color: '#FFFFFF',
+    fontSize: 12,
   },
 });
