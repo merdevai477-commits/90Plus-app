@@ -21,10 +21,17 @@ import {
 } from '../services/settle-metrics.service';
 import {
     getDailyPredictionsUsed,
+    getKingDailyMatches,
+    getKingDailySlateIds,
+    getKingHistory,
+    getKingLeaderboard,
     KingPredictionError,
     upsertKingPrediction,
+    type KingHistoryStatus,
     type KingMode,
+    type KingPeriod,
 } from '../services/king-prediction.service';
+import { cairoDayKey, cairoWeekBounds } from '../services/king-prediction-rules';
 import { resettleMatchPredictions } from '../services/prediction-resettle.service';
 
 const router = Router();
@@ -744,6 +751,197 @@ router.get('/unresolved', requireAuth, requireAdmin, async (req: Request, res: R
         });
     } catch (error) {
         logger.error('Error getting unresolved predictions:', error);
+        sendError(req, res, ErrorCode.INTERNAL, 'Internal server error');
+    }
+});
+
+/**
+ * POST /api/predictions/submit
+ * Submit a score prediction (for rank page)
+ * Used for predicting exact match scores
+ */
+router.post('/submit', requireAuth, predictionWriteLimiter, async (req: Request, res: Response): Promise<void> => {
+    try {
+        // ✅ استخدام req.auth.userId من الـ middleware
+        const clerkUserId = req.auth?.userId;
+
+        if (!clerkUserId) {
+            sendError(req, res, ErrorCode.AUTHENTICATION, 'يجب تسجيل الدخول لإرسال التوقعات');
+            return;
+        }
+
+        const { matchId, homeScore, awayScore } = req.body;
+
+        // Validation
+        if (!matchId || homeScore === undefined || awayScore === undefined) {
+            sendError(req, res, ErrorCode.VALIDATION, 'يرجى إدخال جميع البيانات المطلوبة', {
+                required: ['matchId', 'homeScore', 'awayScore'],
+            });
+            return;
+        }
+
+        // Validate scores are numbers
+        const home = parseInt(homeScore);
+        const away = parseInt(awayScore);
+
+        if (isNaN(home) || isNaN(away)) {
+            sendError(req, res, ErrorCode.VALIDATION, 'يرجى إدخال أرقام صحيحة', {
+                reason: 'INVALID_SCORES',
+            });
+            return;
+        }
+
+        // Validate score range (0-20)
+        if (home < 0 || away < 0 || home > 20 || away > 20) {
+            sendError(req, res, ErrorCode.VALIDATION, 'النتيجة يجب أن تكون بين 0 و 20', {
+                reason: 'INVALID_SCORE_RANGE',
+                min: 0,
+                max: 20,
+            });
+            return;
+        }
+
+        const parsedMatchId = typeof matchId === 'string' ? parseInt(matchId, 10) : Number(matchId);
+        if (!Number.isFinite(parsedMatchId) || parsedMatchId <= 0) {
+            sendError(req, res, ErrorCode.VALIDATION, 'Invalid matchId', { field: 'matchId' });
+            return;
+        }
+
+        let saved;
+        try {
+            saved = await upsertKingPrediction({
+                clerkUserId,
+                apiMatchId: parsedMatchId,
+                mode: 'exact',
+                homeScore: home,
+                awayScore: away,
+                dailyLimit: DAILY_PREDICTION_LIMIT,
+                coinsSpent: PREDICTION_COST,
+            });
+        } catch (txError: unknown) {
+            if (txError instanceof KingPredictionError) {
+                sendKingPredictionError(req, res, txError, String(matchId), {
+                    notFound: 'المستخدم غير موجود',
+                    limit: `لقد وصلت إلى الحد اليومي (${DAILY_PREDICTION_LIMIT} توقعات)`,
+                    closed: 'لا يمكن تعديل التوقع بعد بداية المباراة',
+                    notEligible: 'هذه المباراة غير متاحة للتوقع',
+                });
+                return;
+            }
+            throw txError;
+        }
+
+        await clearResponseCache('/predictions/user').catch((err) => {
+            logger.warn('Failed to invalidate /predictions/user cache:', err);
+        });
+
+        res.json({
+            success: true,
+            data: {
+                prediction: {
+                    id: saved.prediction.id,
+                    matchId: saved.prediction.apiMatchId,
+                    homeScore: home,
+                    awayScore: away,
+                    predictionType: saved.prediction.predictionType,
+                    coinsSpent: saved.prediction.coinsSpent,
+                    createdAt: saved.prediction.createdAt
+                },
+                newBalance: saved.coins,
+                remaining: saved.remaining,
+                updated: saved.updated,
+            },
+            message: saved.updated ? 'تم تحديث توقعك' : '🎯 تم إرسال توقعك بنجاح!'
+        });
+    } catch (error) {
+        logger.error('Error submitting score prediction:', error);
+        sendError(req, res, ErrorCode.INTERNAL, 'حدث خطأ غير متوقع. يرجى المحاولة مرة أخرى.');
+    }
+});
+
+/**
+ * GET /api/predictions/king/matches?date=YYYY-MM-DD
+ * The day's top 10 matches for King of the Game / King of Results.
+ */
+router.get('/king/matches', async (req: Request, res: Response): Promise<void> => {
+    try {
+        const date = typeof req.query.date === 'string' ? req.query.date : undefined;
+        const fresh = req.query.fresh === '1';
+        const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : cairoDayKey();
+        const week = cairoWeekBounds();
+        const [matches, slateIds] = await Promise.all([
+            getKingDailyMatches(date, { fresh }),
+            getKingDailySlateIds(day),
+        ]);
+        res.json({
+            success: true,
+            data: matches,
+            source: slateIds.length > 0 ? 'curated' : 'auto',
+            serverDayCairo: cairoDayKey(),
+            weekBounds: { start: week.start.toISOString(), end: week.end.toISOString(), days: week.days },
+        });
+    } catch (error) {
+        logger.error('Error getting king matches:', error);
+        sendError(req, res, ErrorCode.INTERNAL, 'Internal server error');
+    }
+});
+
+/**
+ * GET /api/predictions/king/history?mode=winner|exact&status=all|correct|wrong|pending&page=0
+ * The signed-in user's King predictions for one mode (all time), newest match first.
+ */
+router.get('/king/history', requireAuth, async (req: Request, res: Response): Promise<void> => {
+    try {
+        const clerkUserId = req.auth?.userId;
+        if (!clerkUserId) {
+            sendError(req, res, ErrorCode.AUTHENTICATION, 'Unauthorized');
+            return;
+        }
+        const mode: KingMode = req.query.mode === 'exact' ? 'exact' : 'winner';
+        const rawStatus = String(req.query.status ?? 'all');
+        const status: KingHistoryStatus =
+            rawStatus === 'correct' || rawStatus === 'wrong' || rawStatus === 'pending' ? rawStatus : 'all';
+        const page = Math.max(0, parseInt(String(req.query.page ?? '0'), 10) || 0);
+        const data = await getKingHistory({ clerkUserId, mode, status, page, limit: 20 });
+        res.json({ success: true, data });
+    } catch (error) {
+        logger.error('Error getting king history:', error);
+        sendError(req, res, ErrorCode.INTERNAL, 'Internal server error');
+    }
+});
+
+/**
+ * GET /api/predictions/leaderboard
+ * Get top predictors leaderboard
+ */
+router.get('/leaderboard', requireAuth, async (req: Request, res: Response): Promise<void> => {
+    try {
+        const mode = req.query.mode;
+        const period = req.query.period;
+        if (
+            (mode === 'winner' || mode === 'exact')
+            && (period === 'week' || period === 'all')
+        ) {
+            const clerkUserId = req.auth?.userId;
+            if (!clerkUserId) {
+                sendError(req, res, ErrorCode.AUTHENTICATION, 'Unauthorized');
+                return;
+            }
+            const take = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 50);
+            const data = await getKingLeaderboard({
+                clerkUserId,
+                mode: mode as KingMode,
+                period: period as KingPeriod,
+                limit: take,
+            });
+            res.json({ success: true, data });
+            return;
+        }
+
+        // The global accuracy board is gone. Competition boards pass mode + period.
+        res.json({ success: true, data: { leaderboard: [] } });
+    } catch (error) {
+        logger.error('Error getting predictions leaderboard:', error);
         sendError(req, res, ErrorCode.INTERNAL, 'Internal server error');
     }
 });

@@ -57,6 +57,7 @@ function resolveActiveIndex(pathname: string | null): number {
   }
   if (
     p.includes('/rank') ||
+    p.includes('king-of-predictions') ||
     p.includes('predict-and-win')
   ) {
     return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'rank');
