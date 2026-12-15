@@ -3,8 +3,8 @@
  * No I/O, so the budget and the scoring table stay unit-testable.
  */
 
-/** Fresh weekly squad budget. Caps at 100M every gameweek — never grows. */
-export const CK_START_BALANCE_MILLI = 1000;
+/** Fresh weekly squad budget. Caps at 100M every gameweek — never grows. Stored in hundredths of a million (100 = 1M, 25 = 0.25M). */
+export const CK_START_BALANCE_MILLI = 10000;
 export const CK_WEEKLY_BUDGET_MILLI = CK_START_BALANCE_MILLI;
 /** @deprecated Points no longer buy budget; kept so old imports compile. */
 export const CK_POINT_CASH_MILLI = 0;
@@ -62,9 +62,12 @@ export function coachKingSlotAccepts(slotKey: string, position: string | null | 
 }
 
 export function formatCoachKingMoney(milli: number): string {
-  const millions = milli / 10;
-  const rounded = Math.round(millions * 10) / 10;
-  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const rounded = Math.round(milli);
+  if (rounded > 0 && rounded < 25) {
+    return `${rounded * 10}K`;
+  }
+  const millions = rounded / 100;
+  const text = Number.isInteger(millions) ? String(millions) : String(Number(millions.toFixed(2)));
   return `${text}M`;
 }
 

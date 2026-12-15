@@ -87,6 +87,7 @@ export interface CkSquad {
   confirmed: boolean;
   spentMilli: number;
   points: number;
+  predictionPoints?: number;
   lockedUntil?: string | null;
   dirty?: boolean;
   readyToEdit?: boolean;
@@ -140,6 +141,7 @@ export interface CkFixture {
   fixtureId: number;
   kickoffAt: string;
   status: string;
+  elapsed?: number | null;
   homeName: string;
   awayName: string;
   homeLogo: string;
@@ -147,6 +149,7 @@ export interface CkFixture {
   homeScore: number | null;
   awayScore: number | null;
   leagueKey?: string | null;
+  leagueName?: string | null;
 }
 
 export interface CkBoardRow {
@@ -206,7 +209,7 @@ const POOL_TTL_MS = 5 * 60_000;
 const DISK_TTL_MS = 12 * 60 * 60_000;
 type PoolEntry = { at: number; rows: Promise<PoolRows> };
 const pools = new Map<string, PoolEntry>();
-const diskKey = (key: string) => `ck:pool:v2:${key}`;
+const diskKey = (key: string) => `ck:pool:v3:${key}`;
 
 function loadPool(token: string, kind: CkPoolKind, lang: string): Promise<PoolRows> {
   return kind === 'COACH'
@@ -281,9 +284,13 @@ export const coachKingService = {
     request<CkBoardRow[]>(`/leaderboard?period=${period}&limit=50`, token),
 };
 
-/** `18.5` and the unit, kept apart so the coin badge can style them. */
+/** `18.5`, `0.25`, or `150` and the unit, kept apart so the coin badge can style them. */
 export function ckMoneyParts(milli: number, lang: string): { value: string; unit: string } {
-  const rounded = Math.round(milli) / 10;
-  const value = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  const rounded = Math.round(milli);
+  if (rounded > 0 && rounded < 25) {
+    return { value: String(rounded * 10), unit: lang === 'ar' ? 'ألف' : 'K' };
+  }
+  const millions = rounded / 100;
+  const value = Number.isInteger(millions) ? String(millions) : String(Number(millions.toFixed(2)));
   return { value, unit: lang === 'ar' ? 'مليون' : 'M' };
 }

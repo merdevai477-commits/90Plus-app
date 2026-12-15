@@ -447,6 +447,11 @@ export class PredictionResolverService {
     }
 
     clearResponseCache('/predictions/stats').catch(() => {});
+    if (correctCount > 0) {
+      import('./coach-king.service')
+        .then((mod) => mod.invalidateBoard())
+        .catch(() => {});
+    }
     const settledCount = correctCount + wrongCount;
     return {
       outcome: 'SETTLE_COMPLETE',

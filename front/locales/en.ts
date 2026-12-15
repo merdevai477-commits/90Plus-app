@@ -4351,6 +4351,7 @@ export const en = {
     all: 'All',
     noRanking: 'No ranking yet',
     noMatches: 'No matches for this lineup this week',
+    completeSquadForMatches: 'Complete your 11-player lineup first to view and predict their matches',
     boardPlayer: 'Coach',
     boardPoints: 'Points',
     you: 'You',

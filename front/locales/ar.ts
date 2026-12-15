@@ -4261,6 +4261,7 @@ export const ar = {
     all: 'الكل',
     noRanking: 'لسه مفيش ترتيب',
     noMatches: 'مفيش مباريات للأندية دي الأسبوع ده',
+    completeSquadForMatches: 'أكمل تشكيلتك من 11 لاعبًا أولًا لعرض مبارياتهم وتوقع نتائجها',
     boardPlayer: 'المدرب',
     boardPoints: 'النقاط',
     you: 'أنت',

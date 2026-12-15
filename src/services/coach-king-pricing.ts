@@ -3,34 +3,38 @@
  * expected stats, defensive work) is ranked inside each line, mixed with the
  * 365 rating and the club's table position, then snapped to the public tiers.
  *
- * Players: 0.5M / 1M / 3M / 5M / 8M / 13M (cap).
- * Coaches: 0.5M / 1M / 3M / 5M (cap) from club table tier.
- * Prices are tenths of a million (5 = 0.5M).
+ * Players: 0.25M / 0.5M / 1M / 3M / 5M / 8M / 13M (cap).
+ * Coaches: 150K (0.15M) / 0.5M / 1M / 3M / 5M (cap) from club table tier.
+ * Prices are hundredths of a million (15 = 150K, 25 = 0.25M, 50 = 0.5M, 100 = 1M).
  */
 
 import type { CkLine, CkPriceKind } from './coach-king-scoring';
 
 /** 13M — best players of a line. */
-export const CK_PLAYER_CAP_MILLI = 130;
+export const CK_PLAYER_CAP_MILLI = 1300;
 
-/** 0.5M — cheapest fringe / rotation options. */
-export const CK_PLAYER_FLOOR_MILLI = 5;
+/** 0.25M — cheapest fringe / youth / rotation options. */
+export const CK_PLAYER_FLOOR_MILLI = 25;
+
+/** 0.5M — low-cost rotation options. */
+export const CK_PLAYER_HALF_MILLI = 50;
 
 /** 1M — budget depth. */
-export const CK_PLAYER_BUDGET_MILLI = 10;
+export const CK_PLAYER_BUDGET_MILLI = 100;
 
 /** 3M — squad regulars. */
-export const CK_PLAYER_LOW_MILLI = 30;
+export const CK_PLAYER_LOW_MILLI = 300;
 
 /** 5M — solid starters. */
-export const CK_PLAYER_STANDARD_MILLI = 50;
+export const CK_PLAYER_STANDARD_MILLI = 500;
 
 /** 8M — strong producers. */
-export const CK_PLAYER_MID_MILLI = 80;
+export const CK_PLAYER_MID_MILLI = 800;
 
-/** Public player price ladder: 0.5 / 1 / 3 / 5 / 8 / 13. */
+/** Public player price ladder: 0.25 / 0.5 / 1 / 3 / 5 / 8 / 13. */
 export const CK_PRICE_TIERS_MILLI = [
   CK_PLAYER_FLOOR_MILLI,
+  CK_PLAYER_HALF_MILLI,
   CK_PLAYER_BUDGET_MILLI,
   CK_PLAYER_LOW_MILLI,
   CK_PLAYER_STANDARD_MILLI,
@@ -38,23 +42,27 @@ export const CK_PRICE_TIERS_MILLI = [
   CK_PLAYER_CAP_MILLI,
 ] as const;
 
-/** 0.5M coach floor. */
-export const CK_COACH_FLOOR_MILLI = 5;
+/** 150K (0.15M) coach floor. */
+export const CK_COACH_FLOOR_MILLI = 15;
+
+/** 0.5M coach low-budget tier. */
+export const CK_COACH_HALF_MILLI = 50;
 
 /** 1M coach mid-cheap. */
-export const CK_COACH_BUDGET_MILLI = 10;
+export const CK_COACH_BUDGET_MILLI = 100;
 
 /** 3M coach mid. */
-export const CK_COACH_MID_MILLI = 30;
+export const CK_COACH_MID_MILLI = 300;
 
 /** 5M coach ceiling. */
-export const CK_COACH_CAP_MILLI = 50;
+export const CK_COACH_CAP_MILLI = 500;
 
 /** @deprecated Prefer CK_COACH_CAP_MILLI — kept for older imports. */
 export const CK_COACH_PRICE_MILLI = CK_COACH_CAP_MILLI;
 
 export const CK_COACH_TIERS_MILLI = [
   CK_COACH_FLOOR_MILLI,
+  CK_COACH_HALF_MILLI,
   CK_COACH_BUDGET_MILLI,
   CK_COACH_MID_MILLI,
   CK_COACH_CAP_MILLI,
@@ -161,7 +169,8 @@ export function ckPriceFromScore(kind: CkPriceKind, score: number): number {
   if (t >= 0.7) return CK_PLAYER_MID_MILLI;
   if (t >= 0.5) return CK_PLAYER_STANDARD_MILLI;
   if (t >= 0.32) return CK_PLAYER_LOW_MILLI;
-  if (t >= 0.16) return CK_PLAYER_BUDGET_MILLI;
+  if (t >= 0.18) return CK_PLAYER_BUDGET_MILLI;
+  if (t >= 0.08) return CK_PLAYER_HALF_MILLI;
   return CK_PLAYER_FLOOR_MILLI;
 }
 
@@ -197,12 +206,14 @@ export function ckPricePool(inputs: CkPriceInput[]): Map<number, number> {
     const midSlots = Math.max(eliteSlots, Math.round(n * 0.12));
     const standardSlots = Math.max(midSlots, Math.round(n * 0.28));
     const lowSlots = Math.max(standardSlots, Math.round(n * 0.48));
-    const budgetSlots = Math.max(lowSlots, Math.round(n * 0.72));
+    const budgetCap = Math.max(1, Math.round(n * 0.2));
+    const halfCap = Math.max(1, Math.round(n * 0.2));
     let elites = 0;
     let mids = 0;
     let standards = 0;
     let lows = 0;
     let budgets = 0;
+    let halves = 0;
 
     ranked.forEach((row) => {
       // Curated big-club stars always sit on the 13M ceiling.
@@ -235,9 +246,14 @@ export function ckPricePool(inputs: CkPriceInput[]): Map<number, number> {
         prices.set(row.key, CK_PLAYER_LOW_MILLI);
         return;
       }
-      if (budgets < budgetSlots) {
+      if (budgets < budgetCap) {
         budgets += 1;
         prices.set(row.key, CK_PLAYER_BUDGET_MILLI);
+        return;
+      }
+      if (halves < halfCap) {
+        halves += 1;
+        prices.set(row.key, CK_PLAYER_HALF_MILLI);
         return;
       }
       prices.set(row.key, CK_PLAYER_FLOOR_MILLI);
@@ -247,13 +263,14 @@ export function ckPricePool(inputs: CkPriceInput[]): Map<number, number> {
 }
 
 /**
- * Coach price from club table tier: top sides → 5M, mid → 1–3M, bottom → 0.5M.
+ * Coach price from club table tier: top sides → 5M, upper-mid → 3M, mid → 1M, lower-mid → 0.5M, bottom → 150K (0.15M).
  */
 export function ckCoachPrice(clubTier?: number): number {
   const t = clamp01(clubTier ?? 0.5);
   if (t >= 0.75) return CK_COACH_CAP_MILLI;
-  if (t >= 0.45) return CK_COACH_MID_MILLI;
-  if (t >= 0.2) return CK_COACH_BUDGET_MILLI;
+  if (t >= 0.5) return CK_COACH_MID_MILLI;
+  if (t >= 0.3) return CK_COACH_BUDGET_MILLI;
+  if (t >= 0.15) return CK_COACH_HALF_MILLI;
   return CK_COACH_FLOOR_MILLI;
 }
 

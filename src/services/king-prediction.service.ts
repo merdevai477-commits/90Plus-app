@@ -495,12 +495,17 @@ export async function upsertKingPrediction(
   const dayKey = cairoDayKey();
   const now = new Date();
 
-  // When a curated slate exists for today, only those fixtures accept new/updated picks.
+  // When a curated slate exists for today, only those fixtures accept new/updated picks,
+  // unless the match belongs to the user's completed Coach King squad for this gameweek.
   if (fixture?.kickoff) {
     const slateDay = cairoDayKey(fixture.kickoff);
     const slateIds = await getKingDailySlateIds(slateDay);
     if (slateIds.length > 0 && !slateIds.includes(input.apiMatchId)) {
-      throw new KingPredictionError('MATCH_NOT_ELIGIBLE');
+      const { isUserCoachKingSquadFixture } = await import('./coach-king.service');
+      const inCoachKingSquad = await isUserCoachKingSquadFixture(user.id, input.apiMatchId, now);
+      if (!inCoachKingSquad) {
+        throw new KingPredictionError('MATCH_NOT_ELIGIBLE');
+      }
     }
   }
 

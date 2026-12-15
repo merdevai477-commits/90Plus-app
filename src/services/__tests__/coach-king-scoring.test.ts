@@ -43,12 +43,15 @@ describe('coach king slots', () => {
 });
 
 describe('coach king budget', () => {
-  it('formats tenths of a million and renews the weekly bank to 100M', () => {
-    expect(formatCoachKingMoney(275)).toBe('27.5M');
+  it('formats hundredths of a million (down to 150K / 0.25M) and renews the weekly bank to 100M', () => {
+    expect(formatCoachKingMoney(15)).toBe('150K');
+    expect(formatCoachKingMoney(25)).toBe('0.25M');
+    expect(formatCoachKingMoney(50)).toBe('0.5M');
+    expect(formatCoachKingMoney(2750)).toBe('27.5M');
     expect(formatCoachKingMoney(CK_START_BALANCE_MILLI)).toBe('100M');
-    expect(coachKingRemainingMilli(1000, 725)).toBe(275);
-    expect(coachKingNextBalanceMilli(1000, 30)).toBe(1000);
-    expect(coachKingNextBalanceMilli(850, 99)).toBe(1000);
+    expect(coachKingRemainingMilli(10000, 7250)).toBe(2750);
+    expect(coachKingNextBalanceMilli(10000, 30)).toBe(10000);
+    expect(coachKingNextBalanceMilli(8500, 99)).toBe(10000);
   });
 
   it('rejects an unfinished squad, a duplicate, the wrong line, a short budget, and a started club', () => {

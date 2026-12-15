@@ -43,7 +43,7 @@ const PLACEHOLDER = require('../../assets/images/plear 90Plus.jpg');
 const CLUB_LIMIT = 3;
 const EMPTY_HOME: CkHome = {
   user: { displayName: '—', avatar: null, level: 1, rank: null },
-  wallet: { balanceMilli: 1000, remainingMilli: 1000, balanceLabel: '100M', remainingLabel: '100M' },
+  wallet: { balanceMilli: 10000, remainingMilli: 10000, balanceLabel: '100M', remainingLabel: '100M' },
   gameweek: { id: '', status: 'OPEN', locked: false },
   squad: { confirmed: false, spentMilli: 0, points: 0, coach: null, slots: [] },
 };
@@ -179,19 +179,19 @@ export default function CoachKingScreen() {
   };
 
   const shown = home ?? (!loading ? EMPTY_HOME : null);
+  const squadComplete = (shown?.squad.slots.length ?? 0) >= 11;
   const squadLeagues = useMemo(() => {
     const present = new Set<string>();
     for (const slot of shown?.squad.slots ?? []) {
       if (slot.player.leagueKey) present.add(slot.player.leagueKey);
     }
-    if (shown?.squad.coach?.leagueKey) present.add(shown.squad.coach.leagueKey);
     return CK_LEAGUE_KEYS.filter((key) => present.has(key));
   }, [shown]);
-  const activeMatchLeague = matchLeague && squadLeagues.includes(matchLeague) ? matchLeague : squadLeagues[0] ?? null;
+  const activeMatchLeague = matchLeague && squadLeagues.includes(matchLeague) ? matchLeague : null;
   const visibleFixtures = useMemo(() => {
-    if (squadLeagues.length === 0) return fixtures;
+    if (!activeMatchLeague) return fixtures;
     return fixtures.filter((fixture) => fixture.leagueKey === activeMatchLeague);
-  }, [fixtures, squadLeagues.length, activeMatchLeague]);
+  }, [fixtures, activeMatchLeague]);
   const closed = shown?.gameweek.locked === true;
   const lockedUntil = shown?.squad.lockedUntil ?? shown?.gameweek.endAt ?? null;
 
@@ -474,14 +474,14 @@ export default function CoachKingScreen() {
 
       {tab === 'matches' ? (
         <View style={{ flex: 1, paddingTop: contentTop }}>
-          {squadLeagues.length > 0 ? (
+          {squadComplete && squadLeagues.length > 0 ? (
             <View style={{ paddingTop: 4, paddingBottom: 6 }}>
               <CoachKingLeagueChips
-                options={squadLeagues}
-                active={activeMatchLeague}
+                options={['all', ...squadLeagues]}
+                active={activeMatchLeague ?? 'all'}
                 isAr={isAr}
                 label={(key) => copy.leagues[key as keyof typeof copy.leagues]}
-                onChange={(key) => setMatchLeague(key as CkLeagueKey)}
+                onChange={(key) => setMatchLeague(key === 'all' ? null : (key as CkLeagueKey))}
               />
             </View>
           ) : null}
@@ -489,12 +489,20 @@ export default function CoachKingScreen() {
             contentContainerStyle={{
               paddingBottom: bottomPad,
               paddingHorizontal: 16,
-              paddingTop: squadLeagues.length > 0 ? 8 : 12,
+              paddingTop: squadComplete && squadLeagues.length > 0 ? 8 : 12,
               flexGrow: 1,
             }}
             showsVerticalScrollIndicator={false}
           >
-            {visibleFixtures.length === 0 ? (
+            {!squadComplete ? (
+              <KingEmptyState
+                title={copy.completeSquadForMatches}
+                actionLabel={copy.tabs.pitch}
+                onAction={() => onTab('pitch')}
+                scale={0.72}
+                style={{ alignSelf: 'center', marginTop: 20 }}
+              />
+            ) : visibleFixtures.length === 0 ? (
               <KingEmptyState
                 title={copy.noMatches}
                 actionLabel={copy.tabs.pitch}
@@ -508,10 +516,7 @@ export default function CoachKingScreen() {
                 isAr={isAr}
                 language={language}
                 vsLabel={copy.vs}
-                statusLabel={(status) => {
-                  const key = status.trim().toUpperCase() as keyof typeof copy.matchStatus;
-                  return copy.matchStatus[key] ?? status;
-                }}
+                onPredictionSaved={() => void loadHome()}
               />
             )}
           </ScrollView>
