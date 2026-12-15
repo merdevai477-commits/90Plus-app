@@ -8,7 +8,7 @@
 
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
-import { Crown, Gift, Handshake, Share2, Target, Zap } from 'lucide-react-native';
+import { Gift, Handshake, Share2, Target, Zap } from 'lucide-react-native';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ImageSourcePropType,
@@ -20,7 +20,6 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { cairoTodayKey, prefetchKingMatches } from '../../components/KingOfPredictions/shared';
 import CompCard from '../../components/rank/CompCard';
 import ProfileCard from '../../components/rank/ProfileCard';
 import RankHeader from '../../components/rank/RankHeader';
@@ -61,7 +60,6 @@ export default function RankScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      prefetchKingMatches(cairoTodayKey());
       const now = Date.now();
       if (now - lastRankFocusFetchAtRef.current >= 60_000) {
         lastRankFocusFetchAtRef.current = now;
@@ -79,8 +77,6 @@ export default function RankScreen() {
         router.push('/top-scorers-five' as never);
       } else if (id === '2') {
         router.push('/share-win' as never);
-      } else if (id === '1') {
-        router.push('/king-of-predictions' as never);
       } else if (id === 'coach') {
         router.push('/coach-king' as never);
       }
@@ -110,7 +106,6 @@ export default function RankScreen() {
     () => ({
       share: require('../../assets/images/rank/figma-light/comp-share.jpg') as ImageSourcePropType,
       scorers: require('../../assets/images/rank/figma-light/comp-scorers.jpg') as ImageSourcePropType,
-      predictions: require('../../assets/images/rank/figma-light/comp-predictions.jpg') as ImageSourcePropType,
       coach: require('../../assets/images/rank/figma-light/comp-coach.jpg') as ImageSourcePropType,
       sponsors: require('../../assets/images/rank/figma-light/comp-sponsors.jpg') as ImageSourcePropType,
     }),
@@ -137,15 +132,6 @@ export default function RankScreen() {
         img: stackArt.scorers,
         titleIcon: Zap,
         ctaIcon: Zap,
-      },
-      {
-        id: '1',
-        title: t.rank.competitionNames.kingOfPredictions.title,
-        sub: t.rank.competitionNames.kingOfPredictions.sub,
-        actionText: t.rank.competitionNames.kingOfPredictions.action,
-        img: stackArt.predictions,
-        titleIcon: Crown,
-        ctaIcon: Crown,
       },
       {
         id: 'coach',
