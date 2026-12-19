@@ -3,7 +3,7 @@ import { View, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-n
 import { Text } from './MatchText';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { PWGradientText } from '../predictAndWin/GradientText';
+import { GradientText } from '../common/GradientText';
 import { shortPlayerName, type LineupPitchPlayer } from '../../utils/lineupMatchState';
 import { useLocalizedName } from '../../hooks/useLocalizedName';
 import { useMatchDetailsTheme } from '../../hooks/useMatchDetailsTheme';
@@ -183,9 +183,9 @@ function BestPlayerCard({
           },
         ]}
       >
-        <PWGradientText colors={RATING_COLORS} style={[styles.chipText, { fontSize: c.chipFont * s }]}>
+        <GradientText colors={RATING_COLORS} style={[styles.chipText, { fontSize: c.chipFont * s }]}>
           {(player.rating as number).toFixed(1)}
-        </PWGradientText>
+        </GradientText>
         <Image
           source={size === 'lg' ? LINEUP_ICON.ratingStarLg : LINEUP_ICON.ratingStarSm}
           style={{ width: c.star * s * 0.77, height: c.star * s * 0.74 }}

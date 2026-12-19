@@ -26,7 +26,6 @@ export type R2MediaBucket =
   | 'reels'
   | 'thumbnails'
   | 'videos'
-  | 'competitions'
   | 'community';
 
 export interface R2UploadResult {
@@ -61,10 +60,6 @@ function buildObjectKey(bucket: R2MediaBucket, userId: string, fileName: string)
 function cacheControlFor(bucket: R2MediaBucket): string {
   if (bucket === 'reels' || bucket === 'videos') {
     return 'private, max-age=3600';
-  }
-  // Sponsor logos and prize photos can change — avoid immutable CDN pinning.
-  if (bucket === 'competitions') {
-    return 'public, max-age=86400';
   }
   return 'public, max-age=31536000, immutable';
 }

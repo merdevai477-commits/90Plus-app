@@ -146,10 +146,10 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
-          name="predict-and-win"
+          name="player-auction"
           options={{
             href: null,
-            title: "Sponsors",
+            title: "مزاد اللاعبين",
           }}
         />
         <Tabs.Screen

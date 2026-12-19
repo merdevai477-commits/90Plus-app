@@ -35,19 +35,11 @@
         <nav id="tabs">
           <p class="nav-label">اللوحة</p>
           <button type="button" data-tab="overview" class="nav-btn active">نظرة عامة</button>
-          <p class="nav-label">الإعلانات</p>
-          <button type="button" data-tab="DRAFT" class="nav-btn">مراجعة الإعلانات</button>
-          <button type="button" data-tab="PUBLISHED" class="nav-btn">منشور</button>
-          <button type="button" data-tab="LOCKED" class="nav-btn">مقفل</button>
-          <button type="button" data-tab="SETTLED" class="nav-btn">مكتمل</button>
-          <button type="button" data-tab="REJECTED" class="nav-btn">مرفوض</button>
-          <button type="button" data-tab="CANCELLED" class="nav-btn">ملغى</button>
           <p class="nav-label">المحتوى</p>
           <button type="button" data-tab="posts" class="nav-btn">منشورات المجتمع</button>
           <button type="button" data-tab="comments" class="nav-btn">تعليقات المجتمع</button>
           <button type="button" data-tab="reels" class="nav-btn">ريلز</button>
           <button type="button" data-tab="reel-comments" class="nav-btn">تعليقات الريلز</button>
-          <button type="button" data-tab="activity" class="nav-btn">نشاط المسابقات</button>
           <p class="nav-label">التقدير</p>
           <button type="button" data-tab="badges" class="nav-btn">الشارات</button>
           <button type="button" data-tab="seed-xp" class="nav-btn">حساب البذرة</button>
@@ -79,25 +71,12 @@
         <p id="desk-error" class="error banner" hidden></p>
         <section id="overview"></section>
         <section id="cards" class="list" hidden></section>
-        <section id="activity" class="activity" hidden></section>
       </main>
     </div>
 
     <div id="drawer" class="drawer" hidden>
       <button type="button" class="drawer-backdrop" data-act="close-drawer" aria-label="إغلاق"></button>
       <aside id="drawer-panel" class="drawer-panel"></aside>
-    </div>
-
-    <div id="reject-modal" class="modal" hidden>
-      <div class="modal-card">
-        <h2>رفض الإعلان</h2>
-        <p class="muted">السبب اختياري — هيظهر للمعلن في الإشعار لو كتبته.</p>
-        <textarea id="reject-reason" rows="4" maxlength="500" placeholder="سبب الرفض (اختياري)"></textarea>
-        <div class="modal-actions">
-          <button type="button" id="reject-cancel" class="btn btn-ghost">إلغاء</button>
-          <button type="button" id="reject-confirm" class="btn btn-danger">تأكيد الرفض</button>
-        </div>
-      </div>
     </div>
 
     <div id="image-modal" class="modal" hidden>

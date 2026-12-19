@@ -127,10 +127,6 @@ model User {
   parentalConsentRequests       ParentalConsentRequest[]
   predictions                   Prediction[]
   predictionDailyCounters       PredictionDailyCounter[]
-  ownedSponsors                 Sponsor[]                 @relation("OwnedSponsors")
-  sponsorFollows                SponsorFollow[]
-  competitionEntries            CompetitionEntry[]
-  competitionViews              CompetitionView[]
   ownedPredictionGroups         PredictionGroup[]         @relation("OwnedPredictionGroups")
   groupMemberships              GroupMember[]
   groupInvitesSent              GroupInvite[]             @relation("GroupInvitesSent")
@@ -1878,213 +1874,6 @@ model GroupPrediction {
   @@map("group_predictions")
 }
 
-/// ─── Predict & Win (توقع واربح) ────────────────────────────────────────────
-/// Sponsors post real-world prizes tied to a specific match; users predict the
-/// result to win. Fully dynamic — sponsors, prizes, and competitions are all
-/// managed via API/admin, no app release needed to add new content.
-
-model Sponsor {
-  id           String          @id @default(uuid())
-  name         String
-  /// Trade line shown under the sponsor name on the competition card
-  /// (Figma `650:5295` — e.g. "متجر أحذية رياضية").
-  description  String?
-  logoUrl      String?
-  address      String?
-  hasDelivery  Boolean         @default(false)
-  /// { facebook?, instagram?, whatsapp? }
-  socialLinks  Json?
-  /// Null when the sponsor entity was created directly by an admin.
-  ownerId      String?
-  isVerified   Boolean         @default(false)
-  /// Admin kill-switch — a disabled sponsor's competitions stop accepting
-  /// entries and drop out of the public list.
-  isActive     Boolean         @default(true)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
-  owner        User?           @relation("OwnedSponsors", fields: [ownerId], references: [id], onDelete: SetNull)
-  competitions Competition[]
-  followers    SponsorFollow[]
-
-  @@index([ownerId])
-  @@map("sponsors")
-}
-
-/// Fans who follow a store page — notified when a new competition is published.
-model SponsorFollow {
-  id        String   @id @default(uuid())
-  userId    String
-  sponsorId String
-  createdAt DateTime @default(now())
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sponsor   Sponsor  @relation(fields: [sponsorId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, sponsorId])
-  @@index([sponsorId])
-  @@index([userId])
-  @@map("sponsor_follows")
-}
-
-/// Dynamic prize category list rendered on the "اختر فئة الجائزة" grid —
-/// admins can add/reorder/hide categories without an app release.
-model PrizeCategory {
-  id            String        @id @default(uuid())
-  key           String        @unique
-  nameAr        String
-  /// English name. The grid rendered `nameAr` in every language before this
-  /// existed, which is how Arabic category names reached the English build.
-  nameEn        String?
-  /// Cell subtitle on the category grid (Figma `660:5613`), Arabic.
-  description   String?
-  /// English cell subtitle; see `nameEn`.
-  descriptionEn String?
-  /// Optional artwork URL; when absent the app uses the bundled Figma
-  /// illustration matched on `key`.
-  icon          String?
-  sortOrder     Int           @default(0)
-  isActive      Boolean       @default(true)
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  competitions  Competition[]
-
-  @@index([isActive, sortOrder])
-  @@map("prize_categories")
-}
-
-model Competition {
-  id                 String                @id @default(uuid())
-  sponsorId          String
-  categoryId         String
-  prizeName          String
-  prizeImageUrl      String?
-  prizeType          String
-  prizeDescription   String?
-  /// Cash prizes only — amount in EGP (minimum 100).
-  prizeCashAmount    Int?
-  winnersCount       Int                   @default(1)
-  apiMatchId         Int
-  homeTeam           String
-  awayTeam           String
-  homeTeamLogo       String?
-  awayTeamLogo       String?
-  matchDate          DateTime
-  leagueName         String?
-  /// Last fixture status seen by the settlement job (FT/PST/CANC/…), so a
-  /// postponed or abandoned match can be told apart from one still to be played.
-  matchStatus        String?
-  /// Official result, persisted when the competition settles. Kept on the
-  /// competition so a later correction can be detected and re-settled.
-  resultHomeScore    Int?
-  resultAwayScore    Int?
-  /// Competition window. `startAt` defaults to publication; `endAt` bounds
-  /// prize fulfilment. Predictions close at `predictionDeadline`.
-  startAt            DateTime?
-  endAt              DateTime?
-  /// Free-form entry conditions shown to entrants ("شروط المسابقة").
-  rules              String?
-  predictionDeadline DateTime
-  predictionMode     PredictionMode        @default(EXACT_SCORE)
-  status             CompetitionStatus     @default(DRAFT)
-  /// Free to enter vs. sponsor-funded entry cost — drives the "المسابقات
-  /// المجانية" filter chip.
-  isFree             Boolean               @default(true)
-  /// Denormalized counter, kept in sync on entry create — backs the "الأكثر
-  /// مشاركة" sort without a COUNT() on every list request.
-  participantsCount  Int                   @default(0)
-  /// Unique viewers of the competition detail (see CompetitionView).
-  viewsCount         Int                   @default(0)
-  /// Optional human-review note when status becomes REJECTED.
-  rejectionReason    String?
-  reviewedAt         DateTime?
-  /// Set when the sponsor has filled every winner slot (`winnersCount`).
-  winnerAwardedAt    DateTime?
-  createdAt          DateTime              @default(now())
-  updatedAt          DateTime              @updatedAt
-  publishedAt        DateTime?
-  settledAt          DateTime?
-  sponsor            Sponsor               @relation(fields: [sponsorId], references: [id], onDelete: Cascade)
-  category           PrizeCategory         @relation(fields: [categoryId], references: [id])
-  entries            CompetitionEntry[]
-  views              CompetitionView[]
-  activities         CompetitionActivity[]
-  eliteBadgeAwards   EliteBadgeAward[]
-
-  @@index([status, predictionDeadline])
-  @@index([apiMatchId])
-  @@index([sponsorId])
-  @@index([categoryId])
-  @@index([status, participantsCount(sort: Desc)])
-  /// Backs the hub's default "الأحدث" ordering.
-  @@index([status, createdAt(sort: Desc)])
-  @@map("competitions")
-}
-
-model CompetitionEntry {
-  id                 String      @id @default(uuid())
-  competitionId      String
-  userId             String
-  predictedHomeScore Int?
-  predictedAwayScore Int?
-  predictedWinner    String?
-  isCorrect          Boolean?
-  isWinner           Boolean     @default(false)
-  /// Rank among winners (1..winnersCount), stamped at settlement.
-  rank               Int?
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
-  /// When this entry was graded. Null while the competition is open.
-  settledAt          DateTime?
-  /// When the sponsor confirmed this entry as a winner. Null until award.
-  awardedAt          DateTime?
-  /// When the winner opened the prize-win notification (stops hourly reminders).
-  winnerAckAt        DateTime?
-  competition        Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
-  user               User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([competitionId, userId])
-  /// Two entries can never hold the same winning position. Postgres allows
-  /// many NULLs, so non-winners are unaffected.
-  @@unique([competitionId, rank])
-  @@index([userId])
-  @@index([competitionId])
-  @@index([competitionId, isCorrect, createdAt])
-  @@map("competition_entries")
-}
-
-/// One row per authenticated viewer of a competition detail screen.
-model CompetitionView {
-  id            String      @id @default(uuid())
-  competitionId String
-  userId        String
-  createdAt     DateTime    @default(now())
-  competition   Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([competitionId, userId])
-  @@index([userId])
-  @@map("competition_views")
-}
-
-enum CompetitionActivityType {
-  APPROVED
-  REJECTED
-  WINNER_AWARDED
-}
-
-/// Audit trail for the /AsS review desk (approve / reject / award).
-model CompetitionActivity {
-  id            String                  @id @default(uuid())
-  type          CompetitionActivityType
-  competitionId String
-  payload       Json?
-  createdAt     DateTime                @default(now())
-  competition   Competition             @relation(fields: [competitionId], references: [id], onDelete: Cascade)
-
-  @@index([createdAt(sort: Desc)])
-  @@index([competitionId])
-  @@map("competition_activities")
-}
-
 /// ─── Share & Win ────────────────────────────────────────────────────────────
 /// Weekly referral competition. Every cycle keeps its own standings so past
 /// weeks are never overwritten and historical winners stay queryable.
@@ -3235,20 +3024,6 @@ enum GroupPredictionMode {
   EXACT
 }
 
-enum PredictionMode {
-  WINNER
-  EXACT_SCORE
-}
-
-enum CompetitionStatus {
-  DRAFT
-  PUBLISHED
-  LOCKED
-  SETTLED
-  CANCELLED
-  REJECTED
-}
-
 enum ShareWinCycleStatus {
   ACTIVE
   COMPLETED
@@ -3846,24 +3621,21 @@ model EliteBadgeAward {
   badgeId       String
   customTitle   String
   description   String?
-  competitionId String?
   /// "ass" for a mentor grant, "system" for an automatic milestone. Null if unknown.
   awardedBy     String?
   startsAt      DateTime             @default(now())
   /// Null means the award does not expire.
   expiresAt     DateTime?
   revokedAt     DateTime?
-  /// Present only while the award is the live one for this user, badge, and competition.
+  /// Present only while the award is the live one for this user and badge.
   activeSlot    String?              @unique
   createdAt     DateTime             @default(now())
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   badge         EliteBadgeDefinition @relation(fields: [badgeId], references: [id], onDelete: Restrict)
-  competition   Competition?         @relation(fields: [competitionId], references: [id], onDelete: SetNull)
   logs          EliteBadgeAwardLog[]
 
   @@index([userId, createdAt])
   @@index([badgeId])
-  @@index([competitionId])
   @@index([expiresAt])
   @@map("elite_badge_awards")
 }

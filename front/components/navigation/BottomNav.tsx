@@ -36,7 +36,7 @@ const MAIN_METRICS: Partial<GlassCapsuleMetrics> = {
 function resolveActiveIndex(pathname: string | null): number {
   const p = (pathname ?? '').toLowerCase();
 
-  if (p.includes('match-details') || (p.includes('matches') && !p.includes('predict-and-win'))) {
+  if (p.includes('match-details') || p.includes('matches')) {
     return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'matches');
   }
   if (p.includes('messages')) {
@@ -58,7 +58,7 @@ function resolveActiveIndex(pathname: string | null): number {
   if (
     p.includes('/rank') ||
     p.includes('king-of-predictions') ||
-    p.includes('predict-and-win')
+    p.includes('player-auction')
   ) {
     return LIQUID_TAB_ITEMS.findIndex((t) => t.id === 'rank');
   }
@@ -80,11 +80,10 @@ const BottomNav = memo(function BottomNav() {
   const navColors = useGlassNavColors();
 
   const isChat = pathname?.includes('chat');
-  const isPredictAndWinStack = /predict-and-win\/.+/.test(pathname ?? '');
   const isMatchDetails = pathname?.includes('match-details');
   const isCommunityStack = /\/community\/.+/.test(pathname ?? '');
   const isMessagesStack = /\/messages\/.+/.test(pathname ?? '');
-  const hidden = isChat || isPredictAndWinStack || isMatchDetails || isCommunityStack || isMessagesStack;
+  const hidden = isChat || isMatchDetails || isCommunityStack || isMessagesStack;
 
   const activeIndex = useMemo(
     () => resolveActiveIndex(pathname),

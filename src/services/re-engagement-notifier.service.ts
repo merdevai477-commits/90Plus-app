@@ -40,7 +40,6 @@ const TIER_MIN_GAP_MS: Record<ReEngagementTier, number> = {
 
 type Screen =
     | '/(tabs)/matches'
-    | '/(tabs)/predict-and-win'
     | '/(tabs)/rank'
     | '/(tabs)/reels';
 
@@ -62,7 +61,7 @@ const VARIANTS: Record<ReEngagementTier, Variant[]> = {
         },
         {
             id: 'prediction',
-            screen: '/(tabs)/predict-and-win',
+            screen: '/(tabs)/rank',
             ar: { title: '🎯 توقعك فين يا {name}؟', body: 'في مباريات قربت تبدأ — حط توقعك قبل صافرة البداية واكسب نقط.' },
             en: { title: '🎯 Got a prediction, {name}?', body: 'Matches kick off soon — lock in your call before the whistle and earn points.' },
         },
@@ -88,7 +87,7 @@ const VARIANTS: Record<ReEngagementTier, Variant[]> = {
         },
         {
             id: 'prediction-comeback',
-            screen: '/(tabs)/predict-and-win',
+            screen: '/(tabs)/rank',
             ar: { title: '🎯 رجّع مستواك في التوقعات يا {name}', body: 'كل توقع صح بيكسبك نقط وعملات — مباريات جديدة مستنية توقعك.' },
             en: { title: '🎯 Back to predicting, {name}?', body: 'Every correct call earns points and coins — new matches need your pick.' },
         },
@@ -102,7 +101,7 @@ const VARIANTS: Record<ReEngagementTier, Variant[]> = {
         },
         {
             id: 'spot-saved',
-            screen: '/(tabs)/predict-and-win',
+            screen: '/(tabs)/rank',
             ar: { title: '🏟️ مكانك لسه محفوظ يا {name}', body: 'مباريات وتوقعات وتحديات أسبوعية — كل ده مستنيك.' },
             en: { title: '🏟️ Your spot is still here, {name}', body: 'Matches, predictions and weekly challenges — all waiting for you.' },
         },

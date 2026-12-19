@@ -200,19 +200,9 @@ export async function searchBadgeUsers(query: string): Promise<BadgeCandidate[]>
     });
 }
 
-export async function listBadgeCompetitions() {
-    const rows = await prisma.competition.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 80,
-        select: { id: true, prizeName: true, status: true, participantsCount: true, homeTeam: true, awayTeam: true },
-    });
-    return rows;
-}
-
 export async function listBadgeCandidates(opts: {
     category: string;
     period?: CandidatePeriod;
-    competitionId?: string | null;
     query?: string;
 }): Promise<BadgeCandidate[]> {
     const period: CandidatePeriod = opts.period === '7d' || opts.period === '30d' ? opts.period : 'all';
@@ -308,29 +298,6 @@ export async function listBadgeCandidates(opts: {
             metricLabel: 'نقاط',
             metricValue: row.xp,
         }));
-    } else if (category === 'competition_champion' || opts.competitionId) {
-        const competitionId = opts.competitionId;
-        if (!competitionId) return [];
-        const entries = await prisma.competitionEntry.findMany({
-            where: { competitionId },
-            select: { userId: true, isCorrect: true, isWinner: true },
-        });
-        const totals = new Map<string, { correct: number; total: number; wins: number }>();
-        for (const entry of entries) {
-            const current = totals.get(entry.userId) ?? { correct: 0, total: 0, wins: 0 };
-            current.total += 1;
-            if (entry.isCorrect) current.correct += 1;
-            if (entry.isWinner) current.wins += 1;
-            totals.set(entry.userId, current);
-        }
-        ranked = [...totals.entries()]
-            .map(([userId, value]) => ({
-                userId,
-                metricLabel: category === 'competition_champion' ? 'فوز' : 'إجابة صحيحة',
-                metricValue: category === 'competition_champion' ? value.wins : value.correct,
-            }))
-            .filter((row) => row.metricValue > 0 || category !== 'competition_champion')
-            .sort((a, b) => b.metricValue - a.metricValue);
     }
 
     return decorate(takeTop(ranked, 20), opts.query);

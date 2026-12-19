@@ -28,6 +28,12 @@ const PERMISSION_REQUESTED_KEY = NOTIFICATION_PERMISSION_REQUESTED_KEY;
 
 function remapRetiredHomeScreen(screen: unknown): unknown {
     if (screen === '/(tabs)/Home' || screen === '/Home') return '/(tabs)/matches';
+    if (
+        typeof screen === 'string' &&
+        (screen.startsWith('/predict-and-win') || screen.startsWith('/(tabs)/predict-and-win'))
+    ) {
+        return '/(tabs)/rank';
+    }
     return screen;
 }
 
@@ -234,7 +240,7 @@ export function usePushNotifications(): PushNotificationState {
             } else if (type === 'AI_CHECKIN') {
                 r.push('/(tabs)/chat' as any);
             } else if (type === 'DAILY_QUIZ_RENEWED' || type === 'QUIZ_REWARD') {
-                // Quiz removed — send users to Rank (sponsors live on the former quiz card).
+                // Quiz removed — send users to Rank.
                 r.push('/(tabs)/rank' as any);
             } else if (type === 'LUCKY_WHEEL_RENEWED') {
                 r.push('/(tabs)/profile');

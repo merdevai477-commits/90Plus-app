@@ -10,7 +10,6 @@
 import prisma from '../lib/prisma';
 import { logger } from '../utils/logger';
 import { PredictionResolverService } from './prediction-resolver.service';
-import { CompetitionResolverService } from './competition-resolver.service';
 import { getMaxMatchesPerTick } from './prediction-settle-push-policy';
 import { isSchemaOk } from './schema-guard.service';
 import { loadAuthoritativeSettlementFixture } from './prediction-settlement-snapshot';
@@ -98,36 +97,16 @@ export class PredictionWatcherService {
         logger.info('🔍 Checking unresolved predictions...');
 
         try {
-            // Close entry on Predict & Win competitions whose deadline has passed,
-            // independently of whether their match has any unresolved predictions.
-            await CompetitionResolverService.lockExpiredCompetitions().catch((err) =>
-                logger.warn('[predictionWatcher] competition lock failed:', err?.message),
-            );
-
             // Get all unique match IDs that have unresolved predictions.
-            const [unresolvedPredictions, unresolvedCompetitions] = await Promise.all([
-                (prisma as any).prediction.findMany({
-                    where: { isCorrect: null, voidedAt: null },
-                    select: { apiMatchId: true },
-                    distinct: ['apiMatchId'],
-                }),
-                prisma.competition
-                    .findMany({
-                        where: { status: { in: ['PUBLISHED', 'LOCKED'] } },
-                        select: { apiMatchId: true },
-                        distinct: ['apiMatchId'],
-                    })
-                    .catch((err: any) => {
-                        if (err?.code === 'P2021') return [];
-                        throw err;
-                    }),
-            ]);
+            const unresolvedPredictions = await (prisma as any).prediction.findMany({
+                where: { isCorrect: null, voidedAt: null },
+                select: { apiMatchId: true },
+                distinct: ['apiMatchId'],
+            });
 
-            const matchIdSet = new Set<number>([
-                ...unresolvedPredictions.map((p: any) => p.apiMatchId),
-                ...unresolvedCompetitions.map((p) => p.apiMatchId),
-            ]);
-            const allMatchIds = Array.from(matchIdSet);
+            const allMatchIds = Array.from(
+                new Set<number>(unresolvedPredictions.map((p: any) => p.apiMatchId)),
+            );
             if (allMatchIds.length === 0) {
                 logger.debug('📭 No unresolved predictions to check');
                 this.isRunning = false;
@@ -187,9 +166,6 @@ export class PredictionWatcherService {
                     source: 'prediction-watcher',
                     prefetched,
                 });
-                if (isScore(homeScore) && isScore(awayScore)) {
-                    await CompetitionResolverService.resolveMatchCompetitions(matchId, homeScore, awayScore, status);
-                }
                 const resolved = settle.outcome === 'SETTLE_COMPLETE' && settle.settled > 0;
                 return { resolved, staleOnly: resolved && settle.staleOnly };
             }
@@ -202,10 +178,6 @@ export class PredictionWatcherService {
                     prefetched,
                 });
             }
-            // A postponed/abandoned match will never produce a result, so any
-            // Predict & Win competition riding on it is closed out instead of
-            // being left open forever.
-            await CompetitionResolverService.cancelForAbandonedMatch(matchId, status);
             logger.debug(`⏳ Match ${matchId} status: ${status} - not finished yet`);
         } catch (error) {
             logger.error(`Error fetching match ${matchId}:`, error);

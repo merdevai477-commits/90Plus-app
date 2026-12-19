@@ -1,5 +1,5 @@
 /**
- * AsS dashboard totals: users per game, and every competition's entrants.
+ * AsS dashboard totals: users per game.
  */
 
 import { Prisma } from '@prisma/client';
@@ -14,20 +14,6 @@ export interface AssGameStat {
     actionLabel: string;
 }
 
-export interface AssOverviewCompetition {
-    id: string;
-    prizeName: string;
-    status: string;
-    homeTeam: string;
-    awayTeam: string;
-    leagueName: string | null;
-    matchDate: string;
-    participants: number;
-    views: number;
-    winnersCount: number;
-    sponsorName: string;
-}
-
 export interface AssOverview {
     generatedAt: string;
     users: {
@@ -38,8 +24,6 @@ export interface AssOverview {
         suspended: number;
     };
     games: AssGameStat[];
-    competitionTotals: Array<{ status: string; competitions: number; participants: number }>;
-    competitions: AssOverviewCompetition[];
 }
 
 function n(value: unknown): number {
@@ -70,7 +54,7 @@ async function game(
 export async function getAssOverview(): Promise<AssOverview> {
     const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const [userRow, totals, competitions, games] = await Promise.all([
+    const [userRow, games] = await Promise.all([
         prisma.$queryRaw<
             Array<{ total: number; new_week: number; active_week: number; banned: number; suspended: number }>
         >(Prisma.sql`
@@ -82,36 +66,7 @@ export async function getAssOverview(): Promise<AssOverview> {
                 COUNT(*) FILTER (WHERE "isSuspended" = true AND "isDeleted" = false)::int AS suspended
             FROM users
         `),
-        prisma.competition.groupBy({
-            by: ['status'],
-            _count: { _all: true },
-            _sum: { participantsCount: true },
-        }),
-        prisma.competition.findMany({
-            orderBy: [{ participantsCount: 'desc' }, { createdAt: 'desc' }],
-            take: 100,
-            select: {
-                id: true,
-                prizeName: true,
-                status: true,
-                homeTeam: true,
-                awayTeam: true,
-                leagueName: true,
-                matchDate: true,
-                participantsCount: true,
-                viewsCount: true,
-                winnersCount: true,
-                sponsor: { select: { name: true } },
-                _count: { select: { entries: true } },
-            },
-        }),
         Promise.all([
-            game(
-                'competitions',
-                'توقع واربح',
-                'اشتراك',
-                Prisma.sql`SELECT COUNT(DISTINCT "userId")::int AS players, COUNT(*)::int AS actions FROM competition_entries`,
-            ),
             game(
                 'king-game',
                 'ملك اللعبة',
@@ -186,25 +141,5 @@ export async function getAssOverview(): Promise<AssOverview> {
             suspended: n(users?.suspended),
         },
         games,
-        competitionTotals: totals
-            .map((row) => ({
-                status: row.status,
-                competitions: row._count._all,
-                participants: n(row._sum.participantsCount),
-            }))
-            .sort((a, b) => b.participants - a.participants),
-        competitions: competitions.map((row) => ({
-            id: row.id,
-            prizeName: row.prizeName,
-            status: row.status,
-            homeTeam: row.homeTeam,
-            awayTeam: row.awayTeam,
-            leagueName: row.leagueName,
-            matchDate: row.matchDate.toISOString(),
-            participants: row._count.entries || row.participantsCount,
-            views: row.viewsCount,
-            winnersCount: row.winnersCount,
-            sponsorName: row.sponsor?.name || '—',
-        })),
     };
 }

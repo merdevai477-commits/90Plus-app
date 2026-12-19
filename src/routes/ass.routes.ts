@@ -1,5 +1,5 @@
 /**
- * /api/ass — human-review desk for Predict & Win ads.
+ * /api/ass — human-review desk for community, reels, badges, and app updates.
  * Auth is a shared username/password session, not Clerk admin.
  */
 
@@ -16,7 +16,6 @@ import {
   destroyAssSession,
   isAssConfigured,
 } from '../services/ass-session.service';
-import { publishCompetition, rejectCompetition } from '../services/competitions.service';
 import {
   AssCommunityError,
   assDeleteCommunityComment,
@@ -39,7 +38,7 @@ import {
   listBadgeDefinitions,
   revokeEliteBadge,
 } from '../services/elite-badge.service';
-import { listBadgeCandidates, listBadgeCompetitions, searchBadgeUsers } from '../services/elite-badge-candidates.service';
+import { listBadgeCandidates, searchBadgeUsers } from '../services/elite-badge-candidates.service';
 import { clearAppUpdateNotice, getAppUpdateNotice, publishAppUpdateNotice } from '../services/app-update-notice.service';
 import type { EliteAwardDuration } from '../data/elite-badge-catalog';
 
@@ -97,8 +96,6 @@ router.get('/me', requireAssSession, (_req: Request, res: Response): void => {
   res.json({ status: 'SUCCESS', data: { ok: true } });
 });
 
-const STATUSES = ['DRAFT', 'PUBLISHED', 'LOCKED', 'SETTLED', 'REJECTED', 'CANCELLED'] as const;
-
 router.get('/overview', requireAssSession, async (_req: Request, res: Response): Promise<void> => {
   try {
     const data = await getAssOverview();
@@ -107,111 +104,6 @@ router.get('/overview', requireAssSession, async (_req: Request, res: Response):
   } catch (err) {
     logger.error('[AsS] overview failed:', err);
     res.status(500).json({ status: 'ERROR', message: 'Failed to load overview' });
-  }
-});
-
-router.get('/competitions', requireAssSession, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const statusRaw = typeof req.query.status === 'string' ? req.query.status : 'DRAFT';
-    const status = STATUSES.includes(statusRaw as (typeof STATUSES)[number])
-      ? (statusRaw as (typeof STATUSES)[number])
-      : undefined;
-    const take = Math.min(Number.parseInt(String(req.query.limit ?? ''), 10) || 80, 200);
-    const competitions = await prisma.competition.findMany({
-      where: status ? { status } : {},
-      include: {
-        sponsor: {
-          include: {
-            owner: {
-              select: {
-                id: true,
-                username: true,
-                displayName: true,
-                email: true,
-                avatar: true,
-              },
-            },
-            _count: { select: { followers: true, competitions: true } },
-          },
-        },
-        category: true,
-        _count: { select: { entries: true, views: true } },
-      },
-      orderBy: { createdAt: 'desc' },
-      take,
-    });
-    res.set('Cache-Control', 'private, no-store');
-    res.json({ status: 'SUCCESS', data: competitions });
-  } catch (err) {
-    logger.error('[AsS] list competitions failed:', err);
-    res.status(500).json({ status: 'ERROR', message: 'Failed to load competitions' });
-  }
-});
-
-router.get('/activity', requireAssSession, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const take = Math.min(Number.parseInt(String(req.query.limit ?? ''), 10) || 60, 200);
-    const rows = await prisma.competitionActivity.findMany({
-      orderBy: { createdAt: 'desc' },
-      take,
-      include: {
-        competition: {
-          select: {
-            id: true,
-            prizeName: true,
-            prizeImageUrl: true,
-            status: true,
-            sponsor: { select: { name: true } },
-          },
-        },
-      },
-    });
-    res.set('Cache-Control', 'private, no-store');
-    res.json({ status: 'SUCCESS', data: rows });
-  } catch (err) {
-    logger.error('[AsS] activity failed:', err);
-    res.status(500).json({ status: 'ERROR', message: 'Failed to load activity' });
-  }
-});
-
-router.post('/competitions/:id/publish', requireAssSession, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const published = await publishCompetition(id);
-    res.json({ status: 'SUCCESS', data: published });
-  } catch (err: any) {
-    const code = err?.message;
-    if (code === 'COMPETITION_NOT_FOUND') {
-      res.status(404).json({ status: 'ERROR', message: 'Not found' });
-      return;
-    }
-    if (code === 'COMPETITION_NOT_DRAFT') {
-      res.status(409).json({ status: 'ERROR', message: 'Already reviewed' });
-      return;
-    }
-    logger.error('[AsS] publish failed:', err);
-    res.status(500).json({ status: 'ERROR', message: 'Failed to publish' });
-  }
-});
-
-router.post('/competitions/:id/reject', requireAssSession, async (req: Request, res: Response): Promise<void> => {
-  try {
-    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    const reason = typeof req.body?.reason === 'string' ? req.body.reason : null;
-    const rejected = await rejectCompetition(id, reason);
-    res.json({ status: 'SUCCESS', data: rejected });
-  } catch (err: any) {
-    const code = err?.message;
-    if (code === 'COMPETITION_NOT_FOUND') {
-      res.status(404).json({ status: 'ERROR', message: 'Not found' });
-      return;
-    }
-    if (code === 'COMPETITION_NOT_DRAFT') {
-      res.status(409).json({ status: 'ERROR', message: 'Already reviewed' });
-      return;
-    }
-    logger.error('[AsS] reject failed:', err);
-    res.status(500).json({ status: 'ERROR', message: 'Failed to reject' });
   }
 });
 
@@ -369,17 +261,6 @@ router.get('/badges/overview', requireAssSession, async (_req: Request, res: Res
   }
 });
 
-router.get('/badges/competitions', requireAssSession, async (_req: Request, res: Response): Promise<void> => {
-  try {
-    const data = await listBadgeCompetitions();
-    res.set('Cache-Control', 'private, no-store');
-    res.json({ status: 'SUCCESS', data });
-  } catch (err) {
-    logger.error('[AsS] badge competitions failed:', err);
-    res.status(500).json({ status: 'ERROR', message: 'Failed to load competitions' });
-  }
-});
-
 router.get('/badges/users', requireAssSession, async (req: Request, res: Response): Promise<void> => {
   try {
     const query = typeof req.query.q === 'string' ? req.query.q : '';
@@ -396,9 +277,8 @@ router.get('/badges/candidates', requireAssSession, async (req: Request, res: Re
   try {
     const category = typeof req.query.category === 'string' ? req.query.category : 'points';
     const period = req.query.period === '7d' || req.query.period === '30d' ? req.query.period : 'all';
-    const competitionId = typeof req.query.competitionId === 'string' ? req.query.competitionId : null;
     const query = typeof req.query.q === 'string' ? req.query.q : '';
-    const data = await listBadgeCandidates({ category, period, competitionId, query });
+    const data = await listBadgeCandidates({ category, period, query });
     res.set('Cache-Control', 'private, no-store');
     res.json({ status: 'SUCCESS', data });
   } catch (err) {
@@ -417,7 +297,6 @@ router.post('/badges/awards', requireAssSession, async (req: Request, res: Respo
       customTitle: String(req.body?.customTitle || ''),
       description: typeof req.body?.description === 'string' ? req.body.description : null,
       duration,
-      competitionId: typeof req.body?.competitionId === 'string' ? req.body.competitionId : null,
       actor: 'ass',
     });
     res.json({ status: 'SUCCESS', data: result });

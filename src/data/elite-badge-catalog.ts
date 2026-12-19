@@ -3,7 +3,6 @@ export const ELITE_BADGE_KEYS = [
     'king_game',
     'king_results',
     'prediction_accuracy',
-    'competition_champion',
     'scorers_overall',
     'scorers_europe',
     'scorers_egypt',
@@ -32,8 +31,8 @@ export function expiresAtFor(duration: EliteAwardDuration, now = new Date()): Da
     return new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-export function activeSlotFor(userId: string, badgeId: string, competitionId?: string | null): string {
-    return `${userId}:${badgeId}:${competitionId || 'global'}`;
+export function activeSlotFor(userId: string, badgeId: string): string {
+    return `${userId}:${badgeId}:global`;
 }
 
 /** Mentor grants use actor "ass". Automatic milestones used "system" and must stay hidden. */

@@ -84,12 +84,12 @@ export const APP_PAGES: readonly AppPage[] = [
     aliases: ['scorers', 'top-scorers', 'خماسي-الهدافين', 'خماسي الهدافين', 'الهدافين', 'هدافين'],
   },
   {
-    id: 'predict',
-    href: '/(tabs)/predict-and-win',
-    token: 'predict',
-    labelAr: 'توقع واربح',
-    labelEn: 'Predict & Win',
-    aliases: ['predict', 'predict-and-win', 'توقع', 'توقع-واربح', 'توقع واربح'],
+    id: 'player-auction',
+    href: '/(tabs)/player-auction',
+    token: 'player-auction',
+    labelAr: 'مزاد اللاعبين',
+    labelEn: 'Player Auction',
+    aliases: ['player-auction', 'auction', 'مزاد-اللاعبين', 'مزاد اللاعبين', 'مزاد'],
   },
   {
     id: 'search',

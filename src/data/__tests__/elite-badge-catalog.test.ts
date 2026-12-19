@@ -19,7 +19,6 @@ describe('elite badge catalog', () => {
 
     it('does not invent candidates beyond the rows that exist', () => {
         expect(takeTop([{ id: 'a' }, { id: 'b' }], 10)).toEqual([{ id: 'a' }, { id: 'b' }]);
-        expect(activeSlotFor('user', 'badge', null)).toBe('user:badge:global');
-        expect(activeSlotFor('user', 'badge', 'comp')).toBe('user:badge:comp');
+        expect(activeSlotFor('user', 'badge')).toBe('user:badge:global');
     });
 });

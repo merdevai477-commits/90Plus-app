@@ -259,7 +259,6 @@ import knowledgeExportRoutes from './routes/knowledge-export.routes';
 import predictionsRoutes from './routes/predictions.routes';
 import topScorersFiveRoutes from './routes/top-scorers-five.routes';
 import coachKingRoutes from './routes/coach-king.routes';
-import competitionsRoutes from './routes/competitions.routes';
 import assRoutes from './routes/ass.routes';
 import eliteBadgeRoutes from './routes/elite-badges.routes';
 import coinsRoutes from './routes/coins.routes';
@@ -496,7 +495,6 @@ app.use(`${API_PREFIX}/i18n`, i18nRoutes);
 app.use(`${API_PREFIX}/predictions`, predictionsRoutes);
 app.use(`${API_PREFIX}/top-scorers-five`, topScorersFiveRoutes);
 app.use(`${API_PREFIX}/coach-king`, coachKingRoutes);
-app.use(`${API_PREFIX}/competitions`, competitionsRoutes);
 app.use(`${API_PREFIX}/ass`, assRoutes);
 app.use(`${API_PREFIX}/elite-badges`, eliteBadgeRoutes);
 app.use(`${API_PREFIX}/coins`, coinsRoutes);
@@ -1092,11 +1090,6 @@ async function startServer() {
                         './services/coach-king-processing.service'
                     );
                     startCoachKingProcessor();
-
-                    const { startWinnerReminderCron } = await import(
-                        './services/competition-award.service'
-                    );
-                    startWinnerReminderCron();
 
                     if (isFreePlan) {
                         logger.warn('⚠️ FOOTBALL_API_PLAN is free/undefined — heavy watchers (league preloader, preload, etc.) disabled to preserve quota. Match + prediction watchers still run with circuit-breaker protection.');

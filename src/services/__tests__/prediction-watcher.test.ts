@@ -5,8 +5,6 @@
 const mockSchemaOk = jest.fn();
 const mockResolve = jest.fn();
 const mockLoad = jest.fn();
-const mockResolveCompetitions = jest.fn();
-const mockCancelCompetitions = jest.fn();
 
 jest.mock('../../lib/prisma', () => ({ __esModule: true, default: {} }));
 jest.mock('../prediction-resolver.service', () => ({
@@ -18,12 +16,6 @@ jest.mock('../prediction-resolver.service', () => ({
 }));
 jest.mock('../prediction-settlement-snapshot', () => ({
   loadAuthoritativeSettlementFixture: (...a: unknown[]) => mockLoad(...a),
-}));
-jest.mock('../competition-resolver.service', () => ({
-  CompetitionResolverService: {
-    resolveMatchCompetitions: (...a: unknown[]) => mockResolveCompetitions(...a),
-    cancelForAbandonedMatch: (...a: unknown[]) => mockCancelCompetitions(...a),
-  },
 }));
 jest.mock('../notify.service', () => ({ notifyUser: jest.fn() }));
 jest.mock('../notification.service', () => ({ NotificationType: {} }));
@@ -104,22 +96,13 @@ describe('checkAndResolveMatch resolved flag (A11)', () => {
     const opts = mockResolve.mock.calls[0][1];
     expect(opts.prefetched.snapshot).toBe(ft);
     expect(Date.now() - opts.prefetched.fetchedAt).toBeLessThan(5_000);
-    expect(mockResolveCompetitions).toHaveBeenCalledWith(2, 2, 1, 'FT');
   });
 
-  it('PEN without scores does not resolve competitions on garbage', async () => {
-    mockLoad.mockResolvedValue({ status: 'PEN', homeScore: null, awayScore: null });
-    mockResolve.mockResolvedValue({ outcome: 'SETTLE_GATE_REJECTED', settled: 0, staleOnly: false });
-    await PredictionWatcherService.checkAndResolveMatch(3);
-    expect(mockResolveCompetitions).not.toHaveBeenCalled();
-  });
-
-  it('CANC hands the match to the settler (VOID path) and cancels competitions', async () => {
+  it('CANC hands the match to the settler (VOID path)', async () => {
     mockLoad.mockResolvedValue({ status: 'CANC', homeScore: null, awayScore: null });
     mockResolve.mockResolvedValue({ outcome: 'SETTLE_VOIDED', settled: 0, staleOnly: false });
     const r = await PredictionWatcherService.checkAndResolveMatch(4);
     expect(mockResolve).toHaveBeenCalledTimes(1);
-    expect(mockCancelCompetitions).toHaveBeenCalledWith(4, 'CANC');
     expect(r.resolved).toBe(false);
   });
 

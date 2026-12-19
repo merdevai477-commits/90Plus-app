@@ -8,7 +8,7 @@
 
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
-import { Crown, Gift, Handshake, Share2, Target, Zap } from 'lucide-react-native';
+import { Crown, Gavel, Gift, Share2, Target, Zap } from 'lucide-react-native';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ImageSourcePropType,
@@ -74,7 +74,7 @@ export default function RankScreen() {
   const handleCompetitionPress = useCallback(
     (id: string) => {
       if (id === '3') {
-        router.push('/(tabs)/predict-and-win' as never);
+        router.push('/(tabs)/player-auction' as never);
       } else if (id === '4') {
         router.push('/top-scorers-five' as never);
       } else if (id === '2') {
@@ -112,7 +112,7 @@ export default function RankScreen() {
       scorers: require('../../assets/images/rank/figma-light/comp-scorers.jpg') as ImageSourcePropType,
       predictions: require('../../assets/images/rank/figma-light/comp-predictions.jpg') as ImageSourcePropType,
       coach: require('../../assets/images/rank/figma-light/comp-coach.jpg') as ImageSourcePropType,
-      sponsors: require('../../assets/images/rank/figma-light/comp-sponsors.jpg') as ImageSourcePropType,
+      playerAuction: require('../../assets/images/rank/figma-light/comp-player-auction.jpg') as ImageSourcePropType,
     }),
     [],
   );
@@ -158,11 +158,11 @@ export default function RankScreen() {
       },
       {
         id: '3',
-        title: t.rank.competitionNames.sponsors.title,
-        sub: t.rank.competitionNames.sponsors.sub,
-        actionText: t.rank.competitionNames.sponsors.action,
-        img: stackArt.sponsors,
-        titleIcon: Handshake,
+        title: t.rank.competitionNames.playerAuction.title,
+        sub: t.rank.competitionNames.playerAuction.sub,
+        actionText: t.rank.competitionNames.playerAuction.action,
+        img: stackArt.playerAuction,
+        titleIcon: Gavel,
         ctaIcon: Target,
       },
     ],

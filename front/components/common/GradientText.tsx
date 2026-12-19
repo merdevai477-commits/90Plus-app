@@ -1,10 +1,6 @@
 /**
- * Gradient-filled text, for Figma's `bg-clip-text` runs:
- *   "VS"            #a855f7 → #633291  (`692:1703`, `640:4649`)
- *   "تعديل الجائزة"  #976bf9 → #430bc5  (`696:2398`)
- *
- * Uses the same MaskedView + LinearGradient pattern already in the app
- * (`components/chat/LimitReachedMessage.tsx`).
+ * Gradient-filled text using MaskedView + LinearGradient on iOS and solid
+ * fallback color on Android to avoid Fabric MaskedView unmount crashes.
  */
 
 import MaskedView from '@react-native-masked-view/masked-view';
@@ -12,7 +8,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { Platform, Text, View, type StyleProp, type TextStyle } from 'react-native';
 
-export function PWGradientText({
+export function GradientText({
   children,
   colors,
   style,
@@ -29,10 +25,6 @@ export function PWGradientText({
 }) {
   const textProps = { numberOfLines, adjustsFontSizeToFit, minimumFontScale };
 
-  // MaskedView + LinearGradient unmounts have crashed Android Fabric with
-  // `addViewAt: failed to insert view` / "child already has a parent" — the
-  // exact overlay shown when Publish left the review screen. Solid fill on
-  // Android keeps the same type color without that native view.
   if (Platform.OS === 'android') {
     return (
       <Text style={[style, { color: colors[0] }]} {...textProps}>

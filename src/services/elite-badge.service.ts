@@ -41,7 +41,6 @@ export interface PublicIdentity {
 const awardInclude = {
     badge: true,
     user: { select: { id: true, username: true, displayName: true, avatar: true, isVerified: true, isDeveloper: true } },
-    competition: { select: { id: true, prizeName: true } },
 } as const;
 
 function featuredFrom(award: {
@@ -108,7 +107,6 @@ export async function awardEliteBadge(input: {
     customTitle: string;
     description?: string | null;
     duration: EliteAwardDuration;
-    competitionId?: string | null;
     actor: string;
 }): Promise<{ id: string; expiresAt: string | null }> {
     const title = input.customTitle.trim().slice(0, 80);
@@ -116,25 +114,15 @@ export async function awardEliteBadge(input: {
     const description = input.description?.trim().slice(0, 500) || null;
     const badge = await prisma.eliteBadgeDefinition.findUnique({ where: { key: input.badgeKey } });
     if (!badge) throw new EliteBadgeError(404, 'BADGE_NOT_FOUND', 'Badge not found');
-    if (badge.key === 'competition_champion' && !input.competitionId) {
-        throw new EliteBadgeError(400, 'COMPETITION_REQUIRED', 'Competition champion needs a competition');
-    }
     const user = await prisma.user.findUnique({
         where: { id: input.userId },
         select: { id: true, isDeleted: true },
     });
     if (!user || user.isDeleted) throw new EliteBadgeError(404, 'USER_NOT_FOUND', 'User not found');
-    if (input.competitionId) {
-        const competition = await prisma.competition.findUnique({
-            where: { id: input.competitionId },
-            select: { id: true, prizeName: true },
-        });
-        if (!competition) throw new EliteBadgeError(404, 'COMPETITION_NOT_FOUND', 'Competition not found');
-    }
 
     const now = new Date();
     const expiresAt = expiresAtFor(input.duration, now);
-    const slot = activeSlotFor(user.id, badge.id, input.competitionId);
+    const slot = activeSlotFor(user.id, badge.id);
     const existing = await prisma.eliteBadgeAward.findFirst({
         where: { activeSlot: slot, revokedAt: null },
         select: { id: true, expiresAt: true },
@@ -158,7 +146,6 @@ export async function awardEliteBadge(input: {
                     badgeId: badge.id,
                     customTitle: title,
                     description,
-                    competitionId: input.competitionId || null,
                     awardedBy: input.actor,
                     startsAt: now,
                     expiresAt,
@@ -292,7 +279,6 @@ export async function badgeDeskOverview() {
             revokedAt: row.revokedAt?.toISOString() ?? null,
             active: isAwardActive(row, now),
             createdAt: row.createdAt.toISOString(),
-            competitionName: row.competition?.prizeName ?? null,
         })),
     };
 }
@@ -302,7 +288,7 @@ export async function listUserEliteBadges(userId: string) {
     const rows = await prisma.eliteBadgeAward.findMany({
         where: { userId, awardedBy: { not: 'system' } },
         orderBy: { createdAt: 'desc' },
-        include: { badge: true, competition: { select: { id: true, prizeName: true } } },
+        include: { badge: true },
     });
     return rows.filter((row) => isMentorAward(row.awardedBy)).map((row) => ({
         id: row.id,
@@ -313,8 +299,6 @@ export async function listUserEliteBadges(userId: string) {
         rarity: row.badge.rarity,
         title: row.customTitle,
         description: row.description,
-        competitionId: row.competitionId,
-        competitionName: row.competition?.prizeName ?? null,
         startsAt: row.startsAt.toISOString(),
         expiresAt: row.expiresAt?.toISOString() ?? null,
         revokedAt: row.revokedAt?.toISOString() ?? null,
