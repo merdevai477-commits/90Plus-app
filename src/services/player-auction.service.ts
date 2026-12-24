@@ -244,14 +244,14 @@ function pickBalancedEleven(
 
   const pickedIds = new Set(picked.map((p) => p.athleteId));
   for (const p of valid) {
-    if (picked.length >= 11) break;
+    if (picked.length >= 18) break;
     if (!pickedIds.has(p.athleteId)) {
       picked.push(p);
       pickedIds.add(p.athleteId);
     }
   }
 
-  return picked.slice(0, 11).map((p, idx) => {
+  return picked.slice(0, 18).map((p, idx) => {
     const mapped = mapPosition(p.positionGroup, idx);
     // Deterministic realistic rating (78 - 93) seeded from athleteId + position prominence
     const seed = (p.athleteId * 31 + idx * 17) % 14;
@@ -305,7 +305,7 @@ export async function getAuctionMatchPlayers(params: {
 
   if (!homeTeamId && !awayTeamId) return [];
 
-  const cacheKey = `auction:players:v1:${homeTeamId}:${awayTeamId}:${lang}`;
+  const cacheKey = `auction:players:v2:${homeTeamId}:${awayTeamId}:${lang}`;
   const cached = await redisCacheService.get<AuctionPlayerDTO[]>(cacheKey);
   if (cached && cached.length > 0) return cached;
 

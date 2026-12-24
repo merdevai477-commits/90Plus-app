@@ -130,20 +130,16 @@ export async function loadAuctionPlayerPool(
   }
 
   if (collected.length >= 22) {
-    return shuffle(collected.slice(0, 22));
+    return shuffle(collected);
   }
 
-  // Merge any collected players with fallback pool to guarantee 22 unique players
-  const seen = new Set(collected.map((p) => p.name.toLowerCase()));
-  for (const fb of FALLBACK_PLAYERS) {
-    if (collected.length >= 22) break;
-    if (!seen.has(fb.name.toLowerCase())) {
-      collected.push(fb);
-      seen.add(fb.name.toLowerCase());
-    }
+  // If we got real players for this match (even < 22), keep the pool 100% from those teams
+  if (collected.length > 0) {
+    return shuffle(collected);
   }
 
-  return shuffle(collected);
+  // Only when no real match players could be loaded at all, fall back to curated star pool
+  return shuffle([...FALLBACK_PLAYERS]);
 }
 
 /**
@@ -221,9 +217,14 @@ export function pickCompensationPlayer(params: {
   remainingPool: AuctionPlayer[];
 }): AuctionPlayer {
   const { wonPlayer, usedIds, remainingPool } = params;
-  const allCandidates = [...remainingPool, ...FALLBACK_PLAYERS].filter(
+  // Strictly pick from remainingPool (same match teams) when available
+  const poolCandidates = remainingPool.filter(
     (p) => !usedIds.has(p.id) && p.id !== wonPlayer.id,
   );
+  const usingFallback = poolCandidates.length === 0 && wonPlayer.id.startsWith('p-');
+  const allCandidates = usingFallback
+    ? FALLBACK_PLAYERS.filter((p) => !usedIds.has(p.id) && p.id !== wonPlayer.id)
+    : poolCandidates;
 
   // Prefer players with strictly lower rating than the won star
   const lowerRated = allCandidates.filter((p) => p.rating < wonPlayer.rating);
@@ -273,7 +274,9 @@ export function finalizeSquads(
   const o = [...opponentSquad];
   let uBud = userBudget;
   let oBud = opponentBudget;
-  const extras = [...remainingPool, ...FALLBACK_PLAYERS];
+  const hasRealMatchPlayers =
+    [...u, ...o, ...remainingPool].some((p) => !p.id.startsWith('p-'));
+  const extras = hasRealMatchPlayers ? [...remainingPool] : [...remainingPool, ...FALLBACK_PLAYERS];
   const used = new Set([...u, ...o].map((p) => p.id));
 
   for (const candidate of extras) {
