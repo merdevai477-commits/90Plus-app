@@ -287,8 +287,8 @@ export function AuctionAnalysisStep({
 
           <View style={styles.topPlayersGrid}>
             <View style={styles.topThreeRow}>
-              {o.topPlayers.map((p) => (
-                <View key={p.id} style={styles.miniPlayerCol}>
+              {o.topPlayers.map((p, idx) => (
+                <View key={`${p.id}-o-${idx}`} style={styles.miniPlayerCol}>
                   <View style={[styles.miniAvatarRing, { borderColor: '#EC4899' }]}>
                     {p.photo ? (
                       <Image source={{ uri: p.photo }} style={styles.miniAvatar} contentFit="cover" />
@@ -305,8 +305,8 @@ export function AuctionAnalysisStep({
             </View>
 
             <View style={styles.topThreeRow}>
-              {u.topPlayers.map((p) => (
-                <View key={p.id} style={styles.miniPlayerCol}>
+              {u.topPlayers.map((p, idx) => (
+                <View key={`${p.id}-u-${idx}`} style={styles.miniPlayerCol}>
                   <View style={[styles.miniAvatarRing, { borderColor: '#6A2BD9' }]}>
                     {p.photo ? (
                       <Image source={{ uri: p.photo }} style={styles.miniAvatar} contentFit="cover" />

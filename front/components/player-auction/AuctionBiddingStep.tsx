@@ -681,8 +681,8 @@ export function AuctionBiddingStep({
                 : `Your Squad (${userSquad.length}/${SQUAD_TARGET_SIZE})`}
             </Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rosterList}>
-              {userSquad.map((p) => (
-                <View key={p.id} style={styles.rosterPill}>
+              {userSquad.map((p, idx) => (
+                <View key={`${p.id}-${idx}`} style={styles.rosterPill}>
                   <Text style={[styles.rosterPillPos, { fontFamily: boldFont }]}>
                     {p.position}
                   </Text>
