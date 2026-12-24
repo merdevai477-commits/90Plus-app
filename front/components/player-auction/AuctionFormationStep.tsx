@@ -235,21 +235,21 @@ export function AuctionFormationStep({
         {/* 4-3-3 Formation Rows (Figma 2803:8174) */}
         <View style={styles.formationStack}>
           <View style={styles.row3}>
-            {arranged.forwards.map((p) => (
-              <FormationPlayerTile key={p.id} player={p} isAr={isAr} semiBoldFont={semiBoldFont} />
+            {arranged.forwards.map((p, idx) => (
+              <FormationPlayerTile key={`${p.id}-f-${idx}`} player={p} isAr={isAr} semiBoldFont={semiBoldFont} />
             ))}
           </View>
 
           <View style={styles.row3}>
-            {arranged.midfielders.map((p) => (
-              <FormationPlayerTile key={p.id} player={p} isAr={isAr} semiBoldFont={semiBoldFont} />
+            {arranged.midfielders.map((p, idx) => (
+              <FormationPlayerTile key={`${p.id}-m-${idx}`} player={p} isAr={isAr} semiBoldFont={semiBoldFont} />
             ))}
           </View>
 
           <View style={styles.row4}>
-            {arranged.defenders.map((p) => (
+            {arranged.defenders.map((p, idx) => (
               <FormationPlayerTile
-                key={p.id}
+                key={`${p.id}-d-${idx}`}
                 player={p}
                 isAr={isAr}
                 semiBoldFont={semiBoldFont}

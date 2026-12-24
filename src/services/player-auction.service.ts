@@ -236,7 +236,7 @@ function pickBalancedEleven(
   const fwd = valid.filter((p) => p.positionGroup === 'forward');
 
   const picked: ThreeSixFiveSquadPlayer[] = [
-    ...gk.slice(0, 1),
+    ...gk.slice(0, 2),
     ...def.slice(0, 4),
     ...mid.slice(0, 3),
     ...fwd.slice(0, 3),

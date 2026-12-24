@@ -226,9 +226,18 @@ export function pickCompensationPlayer(params: {
     ? FALLBACK_PLAYERS.filter((p) => !usedIds.has(p.id) && p.id !== wonPlayer.id)
     : poolCandidates;
 
-  // Prefer players with strictly lower rating than the won star
+  // 1. Strictly match the same position group (e.g. GK -> GK, DEF -> DEF, MID -> MID, FWD -> FWD)
+  const sameGroup = allCandidates.filter((p) => p.group === wonPlayer.group);
+  const sameGroupLower = sameGroup.filter((p) => p.rating < wonPlayer.rating);
   const lowerRated = allCandidates.filter((p) => p.rating < wonPlayer.rating);
-  const bucket = lowerRated.length > 0 ? lowerRated : allCandidates;
+  const bucket =
+    sameGroupLower.length > 0
+      ? sameGroupLower
+      : sameGroup.length > 0
+        ? sameGroup
+        : lowerRated.length > 0
+          ? lowerRated
+          : allCandidates;
 
   if (bucket.length > 0) {
     const picked = bucket[Math.floor(Math.random() * bucket.length)];

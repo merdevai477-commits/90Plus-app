@@ -125,16 +125,22 @@ export function AuctionBiddingStep({
       nextOppBudget: number,
       nextIdx: number,
     ) => {
+      const usedAfter = new Set([...nextUserSquad, ...nextOppSquad].map((p) => p.id));
+      let resolvedIdx = nextIdx;
+      while (resolvedIdx < pool.length && usedAfter.has(pool[resolvedIdx].id)) {
+        resolvedIdx += 1;
+      }
+
       const done =
         nextUserSquad.length >= SQUAD_TARGET_SIZE ||
-        nextIdx >= pool.length ||
+        resolvedIdx >= pool.length ||
         (nextUserSquad.length >= SQUAD_TARGET_SIZE && nextOppSquad.length >= SQUAD_TARGET_SIZE);
 
       if (done) {
         const finalized = finalizeSquads(
           nextUserSquad,
           nextOppSquad,
-          pool.slice(nextIdx),
+          pool.slice(resolvedIdx).filter((p) => !usedAfter.has(p.id)),
           nextUserBudget,
           nextOppBudget,
         );
@@ -146,7 +152,7 @@ export function AuctionBiddingStep({
       setOpponentSquad(nextOppSquad);
       setUserBudget(nextUserBudget);
       setOpponentBudget(nextOppBudget);
-      setRoundIdx(nextIdx);
+      setRoundIdx(resolvedIdx);
     },
     [onComplete, pool],
   );
