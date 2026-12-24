@@ -47,8 +47,8 @@ export async function captureFormationImage(
 }
 
 /**
- * Downloads the captured formation PNG directly to device storage on Android (SAF)
- * or opens the native Save Image / Share sheet on iOS (and fallback if SAF is cancelled).
+ * Downloads the captured formation PNG directly to the phone's Photo Gallery
+ * using `expo-media-library`, falling back to Android SAF or the native Share sheet.
  */
 export async function downloadFormationImage(
   viewRef: RefObject<View | null>,
@@ -56,6 +56,22 @@ export async function downloadFormationImage(
 ): Promise<'saved' | 'shared' | 'failed'> {
   const snap = await captureFormationSnapshot(viewRef);
   if (!snap) return 'failed';
+
+  try {
+    const MediaLibrary = await import('expo-media-library');
+    if (
+      typeof MediaLibrary.requestPermissionsAsync === 'function' &&
+      typeof MediaLibrary.saveToLibraryAsync === 'function'
+    ) {
+      const { status } = await MediaLibrary.requestPermissionsAsync(true);
+      if (status === 'granted') {
+        await MediaLibrary.saveToLibraryAsync(snap.fileUri);
+        return 'saved';
+      }
+    }
+  } catch {
+    // Native module not in current binary or permission unavailable — fall back below
+  }
 
   if (Platform.OS === 'android') {
     try {

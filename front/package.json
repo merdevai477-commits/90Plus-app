@@ -72,6 +72,7 @@
     "expo-linking": "~55.0.15",
     "expo-localization": "~55.0.15",
     "expo-location": "~55.1.14",
+    "expo-media-library": "~55.0.21",
     "expo-network": "~55.0.14",
     "expo-notifications": "~55.0.23",
     "expo-observe": "~0.2.6",
@@ -134,7 +135,9 @@
   "expo": {
     "autolinking": {
       "ios": {
-        "exclude": ["react-native-google-mobile-ads"]
+        "exclude": [
+          "react-native-google-mobile-ads"
+        ]
       }
     },
     "doctor": {
