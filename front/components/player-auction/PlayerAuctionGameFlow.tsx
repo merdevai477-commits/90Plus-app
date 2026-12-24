@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBar, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useUser } from '@clerk/clerk-expo';
+import { useAuth, useUser } from '@clerk/clerk-expo';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useResolvedAppScheme } from '../../hooks/useResolvedAppScheme';
@@ -59,6 +59,7 @@ export function PlayerAuctionGameFlow({
   useScreenFont();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { getToken } = useAuth();
   const { user } = useUser();
   const language = useLanguageStore((s) => s.language);
   const isAr = language === 'ar';
@@ -223,16 +224,22 @@ export function PlayerAuctionGameFlow({
           initialBudget,
         });
         if (user?.id) {
-          void recordAuctionCompleteApi({
-            userId: user.id,
-            displayName: user.fullName || user.username || undefined,
-            avatar: user.imageUrl ?? null,
-            opponentName,
-            opponentType: 'ai',
-            userScore: sim.userScore,
-            opponentScore: sim.opponentScore,
-            matchTitle: `${match.homeName} VS ${match.awayName}`,
-          });
+          void getToken()
+            .then((token) =>
+              recordAuctionCompleteApi(
+                {
+                  displayName: user.fullName || user.username || undefined,
+                  avatar: user.imageUrl ?? null,
+                  opponentName,
+                  opponentType: 'ai',
+                  userScore: sim.userScore,
+                  opponentScore: sim.opponentScore,
+                  matchTitle: `${match.homeName} VS ${match.awayName}`,
+                },
+                token,
+              ),
+            )
+            .catch(() => {});
         }
       }
 

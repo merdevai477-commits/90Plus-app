@@ -14,6 +14,7 @@ jest.mock('../../lib/prisma', () => ({
     },
     user: {
       findFirst: jest.fn().mockResolvedValue(null),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) =>
       cb({
@@ -58,18 +59,24 @@ describe('player-auction.service ranking', () => {
     expect(computeAuctionOutcomeAndPoints(3, 1)).toEqual({
       outcome: 'win',
       pointsAwarded: 3,
+      xpAwarded: 50,
+      coinsAwarded: 25,
     });
     expect(computeAuctionOutcomeAndPoints(2, 2)).toEqual({
       outcome: 'draw',
       pointsAwarded: 1,
+      xpAwarded: 20,
+      coinsAwarded: 10,
     });
     expect(computeAuctionOutcomeAndPoints(0, 2)).toEqual({
       outcome: 'loss',
       pointsAwarded: 0,
+      xpAwarded: 10,
+      coinsAwarded: 0,
     });
   });
 
-  it('records match result and awards points for authenticated users', async () => {
+  it('records match result and awards points, XP, and coins for authenticated users', async () => {
     const res = await recordAuctionMatchResult({
       sessionId: 'sess-1',
       userId: 'user_1',
@@ -84,6 +91,8 @@ describe('player-auction.service ranking', () => {
 
     expect(res.outcome).toBe('win');
     expect(res.pointsAwarded).toBe(3);
+    expect(res.xpAwarded).toBe(50);
+    expect(res.coinsAwarded).toBe(25);
     expect(res.stats?.points).toBe(3);
     expect(res.stats?.wins).toBe(1);
   });

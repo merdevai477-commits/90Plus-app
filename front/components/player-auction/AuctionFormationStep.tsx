@@ -22,7 +22,7 @@ import { arrangeFormation433 } from './auctionEngine';
 import {
   buildFormationShareText,
   captureFormationImage,
-  shareFormationNatively,
+  downloadFormationImage,
 } from './auctionShareUtils';
 import type { AuctionPlayer, AuctionPositionSlot } from './auctionTypes';
 import { AuctionTopBar } from './AuctionTopBar';
@@ -127,12 +127,23 @@ export function AuctionFormationStep({
     setBusy(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     try {
-      const uri = await captureFormationImage(pitchRef);
-      await shareFormationNatively({ fileUri: uri, message: shareText });
-      toastManager.showSuccess(
-        isAr ? 'تنزيل التشكيلة' : 'Save Formation',
-        isAr ? 'تم تجهيز صورة تشكيلتك للحفظ' : 'Your formation image is ready to save',
-      );
+      const outcome = await downloadFormationImage(pitchRef, shareText);
+      if (outcome === 'saved') {
+        toastManager.showSuccess(
+          isAr ? 'تم تنزيل التشكيلة' : 'Formation Saved',
+          isAr ? 'تم حفظ صورة تشكيلتك على جهازك بنجاح' : 'Formation image saved to your device',
+        );
+      } else if (outcome === 'shared') {
+        toastManager.showSuccess(
+          isAr ? 'تنزيل التشكيلة' : 'Save Formation',
+          isAr ? 'اختر حفظ الصورة من القائمة' : 'Select Save Image from the share sheet',
+        );
+      } else {
+        toastManager.showError(
+          isAr ? 'تعذر تنزيل الصورة' : 'Download Failed',
+          isAr ? 'حاول مرة أخرى' : 'Please try again',
+        );
+      }
     } finally {
       setBusy(false);
     }

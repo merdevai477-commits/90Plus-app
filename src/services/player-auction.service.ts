@@ -748,17 +748,43 @@ async function ensureAuctionTables(): Promise<void> {
   return ensureTablesPromise;
 }
 
+export const MAX_DAILY_AUCTION_PLAYS = 10;
+
+export async function getDailyAuctionUsageServer(userId: string): Promise<{
+  played: number;
+  remaining: number;
+  limit: number;
+}> {
+  if (!userId || userId.startsWith('guest-') || userId === 'local-user') {
+    return { played: 0, remaining: MAX_DAILY_AUCTION_PLAYS, limit: MAX_DAILY_AUCTION_PLAYS };
+  }
+  await ensureAuctionTables();
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const played = await prisma.auctionMatchRecord.count({
+    where: {
+      userId,
+      createdAt: { gte: startOfDay },
+    },
+  });
+  return {
+    played,
+    remaining: Math.max(0, MAX_DAILY_AUCTION_PLAYS - played),
+    limit: MAX_DAILY_AUCTION_PLAYS,
+  };
+}
+
 export function computeAuctionOutcomeAndPoints(
   userScore: number,
   opponentScore: number,
-): { outcome: AuctionMatchOutcome; pointsAwarded: number } {
+): { outcome: AuctionMatchOutcome; pointsAwarded: number; xpAwarded: number; coinsAwarded: number } {
   if (userScore > opponentScore) {
-    return { outcome: 'win', pointsAwarded: 3 };
+    return { outcome: 'win', pointsAwarded: 3, xpAwarded: 50, coinsAwarded: 25 };
   }
   if (userScore === opponentScore) {
-    return { outcome: 'draw', pointsAwarded: 1 };
+    return { outcome: 'draw', pointsAwarded: 1, xpAwarded: 20, coinsAwarded: 10 };
   }
-  return { outcome: 'loss', pointsAwarded: 0 };
+  return { outcome: 'loss', pointsAwarded: 0, xpAwarded: 10, coinsAwarded: 0 };
 }
 
 export async function recordAuctionMatchResult(params: {
@@ -775,16 +801,25 @@ export async function recordAuctionMatchResult(params: {
 }): Promise<{
   outcome: AuctionMatchOutcome;
   pointsAwarded: number;
+  xpAwarded: number;
+  coinsAwarded: number;
   alreadyRecorded: boolean;
   stats: AuctionLeaderboardEntryDTO | null;
 }> {
-  const { outcome, pointsAwarded } = computeAuctionOutcomeAndPoints(
+  const { outcome, pointsAwarded, xpAwarded, coinsAwarded } = computeAuctionOutcomeAndPoints(
     params.userScore,
     params.opponentScore,
   );
 
   if (!params.userId || params.userId.startsWith('guest-') || params.userId === 'local-user') {
-    return { outcome, pointsAwarded, alreadyRecorded: false, stats: null };
+    return {
+      outcome,
+      pointsAwarded,
+      xpAwarded: 0,
+      coinsAwarded: 0,
+      alreadyRecorded: false,
+      stats: null,
+    };
   }
 
   await ensureAuctionTables();
@@ -805,6 +840,8 @@ export async function recordAuctionMatchResult(params: {
     return {
       outcome: existing.outcome as AuctionMatchOutcome,
       pointsAwarded: existing.pointsAwarded,
+      xpAwarded: 0,
+      coinsAwarded: 0,
       alreadyRecorded: true,
       stats: current
         ? {
@@ -884,9 +921,24 @@ export async function recordAuctionMatchResult(params: {
     });
   });
 
+  // Award global XP & Coins to the user account
+  try {
+    await prisma.user.updateMany({
+      where: { OR: [{ id: params.userId }, { clerkUserId: params.userId }] },
+      data: {
+        xp: { increment: xpAwarded },
+        coins: { increment: coinsAwarded },
+      },
+    });
+  } catch (err) {
+    logger.warn('[PlayerAuction] Global XP/Coins update warning:', (err as Error)?.message);
+  }
+
   return {
     outcome,
     pointsAwarded,
+    xpAwarded,
+    coinsAwarded,
     alreadyRecorded: false,
     stats: {
       rank: 0,

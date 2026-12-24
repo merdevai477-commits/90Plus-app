@@ -9,9 +9,9 @@ import type { AuctionPlayer } from './auctionTypes';
  * `makeImageFromView` (already installed in this app). Returns the local file URI
  * or null if capture isn't supported in the current environment (e.g. Jest/web).
  */
-export async function captureFormationImage(
+export async function captureFormationSnapshot(
   viewRef: RefObject<View | null>,
-): Promise<string | null> {
+): Promise<{ fileUri: string; base64: string } | null> {
   if (Platform.OS === 'web' || !viewRef.current) return null;
 
   try {
@@ -33,10 +33,65 @@ export async function captureFormationImage(
     await FileSystem.writeAsStringAsync(fileUri, base64, {
       encoding: 'base64' as never,
     });
-    return fileUri;
+    return { fileUri, base64 };
   } catch {
     return null;
   }
+}
+
+export async function captureFormationImage(
+  viewRef: RefObject<View | null>,
+): Promise<string | null> {
+  const res = await captureFormationSnapshot(viewRef);
+  return res?.fileUri ?? null;
+}
+
+/**
+ * Downloads the captured formation PNG directly to device storage on Android (SAF)
+ * or opens the native Save Image / Share sheet on iOS (and fallback if SAF is cancelled).
+ */
+export async function downloadFormationImage(
+  viewRef: RefObject<View | null>,
+  shareMessage: string,
+): Promise<'saved' | 'shared' | 'failed'> {
+  const snap = await captureFormationSnapshot(viewRef);
+  if (!snap) return 'failed';
+
+  if (Platform.OS === 'android') {
+    try {
+      const saf = (
+        FileSystem as unknown as {
+          StorageAccessFramework?: {
+            requestDirectoryPermissionsAsync: () => Promise<{ granted: boolean; directoryUri?: string }>;
+            createFileAsync: (dirUri: string, fileName: string, mimeType: string) => Promise<string>;
+          };
+        }
+      ).StorageAccessFramework;
+
+      if (saf && typeof saf.requestDirectoryPermissionsAsync === 'function') {
+        const perm = await saf.requestDirectoryPermissionsAsync();
+        if (perm.granted && perm.directoryUri) {
+          const destUri = await saf.createFileAsync(
+            perm.directoryUri,
+            `90plus-auction-xi-${Date.now()}.png`,
+            'image/png',
+          );
+          await FileSystem.writeAsStringAsync(destUri, snap.base64, {
+            encoding: 'base64' as never,
+          });
+          return 'saved';
+        }
+      }
+    } catch {
+      // Fallback to native share sheet below
+    }
+  }
+
+  const shared = await shareFormationNatively({
+    fileUri: snap.fileUri,
+    message: shareMessage,
+  });
+  return shared ? 'shared' : 'failed';
 }
 
 export function buildFormationShareText(params: {

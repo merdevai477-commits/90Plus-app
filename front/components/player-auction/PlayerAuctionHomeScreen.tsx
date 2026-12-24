@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { useAuth } from '@clerk/clerk-expo';
 
 import { useTranslation } from '../../src/i18n';
 import { useLanguageStore } from '../../src/i18n/store';
@@ -89,6 +90,7 @@ export default function PlayerAuctionHomeScreen() {
   useScreenFont();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { getToken } = useAuth();
   const { width: screenWidth } = useWindowDimensions();
   const { t } = useTranslation();
   const language = useLanguageStore((s) => s.language);
@@ -219,7 +221,8 @@ export default function PlayerAuctionHomeScreen() {
   const handleBidMatch = useCallback(
     async (match: AuctionMatchItem) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      const usage = await getDailyAuctionUsage();
+      const token = await getToken().catch(() => null);
+      const usage = await getDailyAuctionUsage(token);
       if (usage.remaining <= 0) {
         toastManager.showInfo(
           isAr ? 'الحد اليومي للمزاد' : 'Daily Auction Limit',
@@ -231,7 +234,7 @@ export default function PlayerAuctionHomeScreen() {
       }
       openAuctionForMatch(match, 'real');
     },
-    [isAr, openAuctionForMatch],
+    [getToken, isAr, openAuctionForMatch],
   );
 
   const handleSelectTab = useCallback((tab: AuctionTabKey) => {

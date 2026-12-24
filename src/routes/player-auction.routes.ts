@@ -11,6 +11,7 @@ import {
   getAuctionLeaderboard,
   getAuctionMatchPlayers,
   getAuctionRoom,
+  getDailyAuctionUsageServer,
   getTodayAuctionMatches,
   joinAuctionRoom,
   recordAuctionMatchResult,
@@ -233,11 +234,21 @@ router.get('/leaderboard', async (req: Request, res: Response): Promise<void> =>
   }
 });
 
+router.get('/daily-usage', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.auth?.userId || (typeof req.query.userId === 'string' ? req.query.userId : '');
+    const usage = await getDailyAuctionUsageServer(userId);
+    res.json({ success: true, data: usage });
+  } catch (err) {
+    logger.error('[PlayerAuction] GET /daily-usage failed:', err);
+    sendError(req, res, ErrorCode.INTERNAL, 'Failed to load daily auction usage');
+  }
+});
+
 router.post('/complete', async (req: Request, res: Response): Promise<void> => {
   try {
     const body = (req.body ?? {}) as {
       sessionId?: string;
-      userId?: string;
       displayName?: string;
       avatar?: string | null;
       opponentId?: string;
@@ -248,9 +259,15 @@ router.post('/complete', async (req: Request, res: Response): Promise<void> => {
       matchTitle?: string;
     };
 
-    const userId = req.auth?.userId || body.userId || '';
+    const userId = req.auth?.userId;
     if (!userId) {
-      sendError(req, res, ErrorCode.AUTHENTICATION, 'User ID is required to record auction result');
+      sendError(req, res, ErrorCode.AUTHENTICATION, 'Authentication required to record auction result');
+      return;
+    }
+
+    const usage = await getDailyAuctionUsageServer(userId);
+    if (usage.remaining <= 0) {
+      sendError(req, res, ErrorCode.RATE_LIMIT, 'Daily auction limit (10 matches) reached');
       return;
     }
 

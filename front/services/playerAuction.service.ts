@@ -13,11 +13,32 @@ function localTodayKey(): string {
   return `${y}-${m}-${d}`;
 }
 
-export async function getDailyAuctionUsage(): Promise<{
+export async function getDailyAuctionUsage(token?: string | null): Promise<{
   played: number;
   remaining: number;
   limit: number;
 }> {
+  if (token) {
+    try {
+      const res = await fetch(`${getApiUrl()}/player-auction/daily-usage`, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          data?: { played: number; remaining: number; limit: number };
+        };
+        if (json?.data && typeof json.data.remaining === 'number') {
+          return json.data;
+        }
+      }
+    } catch {
+      // Fallback to local count if offline
+    }
+  }
   try {
     const raw = await AsyncStorage.getItem(`${DAILY_LIMIT_STORAGE_PREFIX}${localTodayKey()}`);
     const played = Math.max(0, Number.parseInt(raw ?? '0', 10) || 0);
@@ -344,27 +365,43 @@ export async function fetchAuctionLeaderboard(
   }
 }
 
-export async function recordAuctionCompleteApi(params: {
-  sessionId?: string;
-  userId: string;
-  displayName?: string;
-  avatar?: string | null;
-  opponentId?: string;
-  opponentName: string;
-  opponentType: 'ai' | 'real';
-  userScore: number;
-  opponentScore: number;
-  matchTitle?: string;
-}): Promise<{ outcome: 'win' | 'draw' | 'loss'; pointsAwarded: number } | null> {
+export async function recordAuctionCompleteApi(
+  params: {
+    sessionId?: string;
+    displayName?: string;
+    avatar?: string | null;
+    opponentId?: string;
+    opponentName: string;
+    opponentType: 'ai' | 'real';
+    userScore: number;
+    opponentScore: number;
+    matchTitle?: string;
+  },
+  token?: string | null,
+): Promise<{
+  outcome: 'win' | 'draw' | 'loss';
+  pointsAwarded: number;
+  xpAwarded?: number;
+  coinsAwarded?: number;
+} | null> {
+  if (!token) return null;
   try {
     const res = await fetch(`${getApiUrl()}/player-auction/complete`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify(params),
     });
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      data?: { outcome: 'win' | 'draw' | 'loss'; pointsAwarded: number };
+      data?: {
+        outcome: 'win' | 'draw' | 'loss';
+        pointsAwarded: number;
+        xpAwarded?: number;
+        coinsAwarded?: number;
+      };
     };
     return json?.data ?? null;
   } catch {
