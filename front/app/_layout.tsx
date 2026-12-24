@@ -357,6 +357,9 @@ function RootLayoutNav() {
       {/* Screen roots own light/dark bg via getCoachKingTheme */}
       <Stack.Screen name="coach-king/index" options={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }} />
       <Stack.Screen name="coach-king/opponent/[userId]" options={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }} />
+      <Stack.Screen name="player-auction/play" options={{ headerShown: false }} />
+      <Stack.Screen name="player-auction/create-room" options={{ headerShown: false }} />
+      <Stack.Screen name="player-auction/room/[code]" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ headerShown: false }} />
       <Stack.Screen
         name="community/compose"

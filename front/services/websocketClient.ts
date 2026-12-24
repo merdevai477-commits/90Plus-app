@@ -409,12 +409,22 @@ class WebSocketClient {
     });
   }
 
+  private lastMatchUpdateLogAt = 0;
+
   /**
    * Handle incoming events and notify subscribers
    */
   private handleEvent(eventType: WSEventType, message: WSMessage): void {
-    logger.debug(`[WebSocket] Received ${eventType} event`);
-    if (eventType === 'match_update') armWsMatchUpdate(message);
+    if (eventType === 'match_update') {
+      const now = Date.now();
+      if (now - this.lastMatchUpdateLogAt > 15_000) {
+        this.lastMatchUpdateLogAt = now;
+        logger.debug(`[WebSocket] Received ${eventType} event`);
+      }
+      armWsMatchUpdate(message);
+    } else {
+      logger.debug(`[WebSocket] Received ${eventType} event`);
+    }
     try {
       const listeners = this.eventListeners.get(eventType);
       if (listeners) {
@@ -575,6 +585,9 @@ class WebSocketClient {
    * Subscribe to a room (e.g., for match updates)
    */
   subscribeToRoom(room: string): void {
+    if (this.subscribedRooms.has(room)) {
+      return;
+    }
     this.subscribedRooms.add(room);
     
     if (this.socket?.connected) {

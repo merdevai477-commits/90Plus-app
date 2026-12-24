@@ -1,0 +1,19 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="eva:arrow-ios-back-outline" filter="url(#filter0_d_0_25)">
+<rect x="4" y="4" width="32" height="32" rx="16" fill="white"/>
+<rect x="4.25" y="4.25" width="31.5" height="31.5" rx="15.75" stroke="#6A2BD9" stroke-width="0.5"/>
+<path id="Vector" d="M22.0045 26.9999C21.8764 27.0004 21.7498 26.9675 21.6341 26.9034C21.5184 26.8394 21.4165 26.746 21.3358 26.63L17.195 20.6305C17.0689 20.4516 17 20.2272 17 19.9956C17 19.764 17.0689 19.5396 17.195 19.3607L21.4815 13.3612C21.627 13.157 21.8361 13.0286 22.0628 13.0042C22.2895 12.9799 22.5152 13.0615 22.6903 13.2312C22.8654 13.401 22.9755 13.6448 22.9964 13.9092C23.0173 14.1736 22.9473 14.4369 22.8017 14.6411L18.9696 20.0006L22.6732 25.3601C22.778 25.5069 22.8446 25.6856 22.8651 25.8751C22.8855 26.0646 22.859 26.257 22.7887 26.4296C22.7183 26.6021 22.6071 26.7475 22.4681 26.8485C22.3291 26.9496 22.1682 27.0022 22.0045 26.9999Z" fill="#6A2BD9"/>
+</g>
+<defs>
+<filter id="filter0_d_0_25" x="0" y="0" width="40" height="40" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset/>
+<feGaussianBlur stdDeviation="2"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.415686 0 0 0 0 0.168627 0 0 0 0 0.85098 0 0 0 0.25 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_25"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_25" result="shape"/>
+</filter>
+</defs>
+</svg>

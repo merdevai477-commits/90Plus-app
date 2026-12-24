@@ -81,9 +81,10 @@ const BottomNav = memo(function BottomNav() {
 
   const isChat = pathname?.includes('chat');
   const isMatchDetails = pathname?.includes('match-details');
+  const isPlayerAuction = pathname?.includes('player-auction');
   const isCommunityStack = /\/community\/.+/.test(pathname ?? '');
   const isMessagesStack = /\/messages\/.+/.test(pathname ?? '');
-  const hidden = isChat || isMatchDetails || isCommunityStack || isMessagesStack;
+  const hidden = isChat || isMatchDetails || isPlayerAuction || isCommunityStack || isMessagesStack;
 
   const activeIndex = useMemo(
     () => resolveActiveIndex(pathname),

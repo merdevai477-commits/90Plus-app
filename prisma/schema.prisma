@@ -3792,3 +3792,47 @@ model DmReportEvidence {
   @@index([conversationId])
   @@map("dm_report_evidences")
 }
+
+// ============================================================================
+// AI Player Auction ("المزاد الذكي") — Ranking & Match Records
+// ============================================================================
+
+model AuctionPlayerStats {
+  id            String   @id @default(uuid())
+  /// Clerk userId or internal userId
+  userId        String   @unique
+  displayName   String   @default("Player")
+  avatar        String?
+  /// Win = 3 pts, Draw = 1 pt, Loss = 0 pts
+  points        Int      @default(0)
+  wins          Int      @default(0)
+  draws         Int      @default(0)
+  losses        Int      @default(0)
+  matchesPlayed Int      @default(0)
+  goalsFor      Int      @default(0)
+  goalsAgainst  Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([points(sort: Desc), wins(sort: Desc)])
+  @@map("auction_player_stats")
+}
+
+model AuctionMatchRecord {
+  id            String   @id @default(uuid())
+  sessionId     String
+  userId        String
+  opponentId    String
+  opponentName  String
+  opponentType  String   @default("ai") // "ai" | "real"
+  userScore     Int
+  opponentScore Int
+  outcome       String   // "win" | "draw" | "loss"
+  pointsAwarded Int
+  matchTitle    String?
+  createdAt     DateTime @default(now())
+
+  @@unique([sessionId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("auction_match_records")
+}

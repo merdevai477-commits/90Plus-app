@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 import { lagAudit } from '../utils/lag-audit';
 import { MatchChatGateway } from './match-chat/match-chat.gateway';
 import { DmGateway } from './dm/dm.gateway';
+import { AuctionGateway } from './auction-gateway.service';
 
 /**
  * WebSocket Event Types
@@ -202,6 +203,7 @@ export class WebSocketService {
         this.setupEventHandlers();
         MatchChatGateway.attach(this.io);
         DmGateway.attach(this.io);
+        AuctionGateway.attach(this.io);
         logger.info('✅ WebSocket server initialized');
 
         return this.io;
