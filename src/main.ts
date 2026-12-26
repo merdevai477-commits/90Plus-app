@@ -285,7 +285,10 @@ import newsRoutes from './routes/news.routes';
 import fs from 'fs';
 import path from 'path';
 import { resolvePublicDir, resolveSiteFile, resolveWebDistDir } from './utils/public-path.util';
-import { resolveBroadcastChannelForRedirect } from './services/broadcast-channels.service';
+import {
+    getRedirectBannerConfig,
+    resolveBroadcastChannelForRedirect,
+} from './services/broadcast-channels.service';
 import {
     renderChannelRedirectHtml,
     renderChannelUnavailableHtml,
@@ -708,13 +711,15 @@ app.get(
 
 const CHANNEL_REDIRECT_CSP = helmet.contentSecurityPolicy({
     directives: {
-        defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'"],
-        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
-        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
-        imgSrc: ["'self'", 'data:'],
+        defaultSrc: ["'self'", 'https:'],
+        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", 'https:'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https:'],
+        fontSrc: ["'self'", 'https:', 'data:'],
+        imgSrc: ["'self'", 'data:', 'https:', 'http:'],
+        frameSrc: ['https:', 'http:'],
+        connectSrc: ["'self'", 'https:', 'http:'],
         objectSrc: ["'none'"],
-        formAction: ["'none'"],
+        formAction: ["'self'", 'https:'],
         frameAncestors: ["'none'"],
     },
 });
@@ -723,9 +728,12 @@ app.get('/go/channel', CHANNEL_REDIRECT_CSP, async (req: Request, res: Response)
     try {
         const id = typeof req.query.id === 'string' ? req.query.id : undefined;
         const name = typeof req.query.name === 'string' ? req.query.name : undefined;
-        const channel = await resolveBroadcastChannelForRedirect({ id, name });
+        const [channel, banner] = await Promise.all([
+            resolveBroadcastChannelForRedirect({ id, name }),
+            getRedirectBannerConfig(),
+        ]);
         res.setHeader('Cache-Control', 'no-store');
-        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
         if (!channel) {
             res.status(404).send(renderChannelUnavailableHtml(name));
@@ -735,6 +743,7 @@ app.get('/go/channel', CHANNEL_REDIRECT_CSP, async (req: Request, res: Response)
             renderChannelRedirectHtml({
                 channelName: channel.name,
                 targetUrl: channel.url,
+                banner,
             }),
         );
     } catch (err) {

@@ -11,13 +11,43 @@ function safeJsonForScript(value: string): string {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
 }
 
+export type ChannelRedirectBannerOptions = {
+  enabled: boolean;
+  mode: 'code' | 'image';
+  htmlCode?: string | null;
+  imageUrl?: string | null;
+  clickUrl?: string | null;
+};
+
+function renderBannerBlock(banner?: ChannelRedirectBannerOptions | null): string {
+  if (!banner || !banner.enabled) return '';
+
+  if (banner.mode === 'image') {
+    const img = (banner.imageUrl ?? '').trim();
+    if (!img || !/^https?:\/\//i.test(img)) return '';
+    const safeImg = escapeHtml(img);
+    const click = (banner.clickUrl ?? '').trim();
+    const hasClick = Boolean(click && /^https?:\/\//i.test(click));
+    const inner = hasClick
+      ? `<a class="banner-link" href="${escapeHtml(click)}" target="_blank" rel="noopener noreferrer sponsored"><img class="banner-img" src="${safeImg}" alt="إعلان" /></a>`
+      : `<img class="banner-img" src="${safeImg}" alt="إعلان" />`;
+    return `<section class="banner-wrap" aria-label="إعلان"><div class="banner-tag">إعلان</div><div class="banner-box">${inner}</div></section>`;
+  }
+
+  const code = (banner.htmlCode ?? '').trim();
+  if (!code) return '';
+  return `<section class="banner-wrap" aria-label="إعلان"><div class="banner-tag">إعلان</div><div class="banner-box">${code}</div></section>`;
+}
+
 export function renderChannelRedirectHtml(opts: {
   channelName: string;
   targetUrl: string;
+  banner?: ChannelRedirectBannerOptions | null;
 }): string {
   const safeName = escapeHtml(opts.channelName);
   const safeHref = escapeHtml(opts.targetUrl);
   const targetJson = safeJsonForScript(opts.targetUrl);
+  const bannerHtml = renderBannerBlock(opts.banner);
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -42,16 +72,60 @@ export function renderChannelRedirectHtml(opts: {
       place-items: center;
       padding: 20px;
     }
+    .page-stack {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
     .card {
       width: 100%;
-      max-width: 420px;
       background: rgba(20, 14, 38, 0.88);
       border: 1px solid rgba(168, 85, 247, 0.28);
       border-radius: 28px;
-      padding: 32px 24px 28px;
+      padding: 28px 22px 24px;
       text-align: center;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 40px rgba(106, 43, 217, 0.18);
       backdrop-filter: blur(12px);
+    }
+    .banner-wrap {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .banner-tag {
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(180, 172, 200, 0.72);
+      letter-spacing: 0.04em;
+    }
+    .banner-box {
+      width: 100%;
+      min-height: 60px;
+      border-radius: 16px;
+      overflow: hidden;
+      background: rgba(20, 14, 38, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+    }
+    .banner-link {
+      display: block;
+      width: 100%;
+      line-height: 0;
+    }
+    .banner-img {
+      display: block;
+      width: 100%;
+      max-height: 160px;
+      object-fit: contain;
+      border-radius: 10px;
     }
     .brand {
       display: inline-flex;
@@ -156,31 +230,34 @@ export function renderChannelRedirectHtml(opts: {
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="brand">
-      <img src="/90plus-logo-512.png" alt="90Plus" />
-      <span>90PLUS</span>
-    </div>
-    <div>
-      <div class="channel-pill">${safeName}</div>
-    </div>
-    <div class="ring-wrap" aria-live="polite">
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <defs>
-          <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stop-color="#c084fc" />
-            <stop offset="100%" stop-color="#6a2bd9" />
-          </linearGradient>
-        </defs>
-        <circle class="ring-track" cx="60" cy="60" r="54" />
-        <circle id="ring" class="ring-progress" cx="60" cy="60" r="54" />
-      </svg>
-      <div id="count" class="count">5</div>
-    </div>
-    <h1 id="status-title">جاري تحويلك...</h1>
-    <p id="status-sub" class="subtitle">سيتم نقلك تلقائياً إلى رابط القناة خلال <strong id="sec-label">5</strong> ثوانٍ</p>
-    <a id="go-btn" class="cta" href="${safeHref}" rel="noopener noreferrer">الانتقال الآن</a>
-  </main>
+  <div class="page-stack">
+    <main class="card">
+      <div class="brand">
+        <img src="/90plus-logo-512.png" alt="90Plus" />
+        <span>90PLUS</span>
+      </div>
+      <div>
+        <div class="channel-pill">${safeName}</div>
+      </div>
+      <div class="ring-wrap" aria-live="polite">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <linearGradient id="ringGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#c084fc" />
+              <stop offset="100%" stop-color="#6a2bd9" />
+            </linearGradient>
+          </defs>
+          <circle class="ring-track" cx="60" cy="60" r="54" />
+          <circle id="ring" class="ring-progress" cx="60" cy="60" r="54" />
+        </svg>
+        <div id="count" class="count">5</div>
+      </div>
+      <h1 id="status-title">جاري تحويلك...</h1>
+      <p id="status-sub" class="subtitle">سيتم نقلك تلقائياً إلى رابط القناة خلال <strong id="sec-label">5</strong> ثوانٍ</p>
+      <a id="go-btn" class="cta" href="${safeHref}" rel="noopener noreferrer">الانتقال الآن</a>
+    </main>
+    ${bannerHtml}
+  </div>
 
   <script>
     (function () {

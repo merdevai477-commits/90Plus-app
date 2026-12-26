@@ -898,11 +898,83 @@ async function saveChannelRow(id) {
 }
 
 async function renderChannels() {
-  const res = await api('/broadcast-channels');
-  STATE.channels = Array.isArray(res.data) ? res.data : [];
+  const [channelsRes, bannerRes] = await Promise.all([
+    api('/broadcast-channels'),
+    api('/broadcast-channels/banner').catch(() => ({ data: null })),
+  ]);
+  STATE.channels = Array.isArray(channelsRes.data) ? channelsRes.data : [];
+  const banner = bannerRes?.data || {
+    enabled: false,
+    mode: 'code',
+    htmlCode: '',
+    imageUrl: '',
+    clickUrl: '',
+  };
+  let bannerMode = banner.mode === 'image' ? 'image' : 'code';
 
   overviewEl.innerHTML = `
     <div class="channels-shell">
+      <div class="channels-card">
+        <div class="channels-toolbar">
+          <div>
+            <h2 style="margin:0 0 4px">إعلان البانر في صفحة الانتظار</h2>
+            <p class="muted" style="margin:0">
+              يظهر تحت عداد التحويل (5 → 1) في صفحة <code>/go/channel</code>. تقدر تحط كود إعلان (AdSense / Adsterra / Monetag) أو صورة بانر + رابط وتغيره في أي وقت.
+            </p>
+          </div>
+          <span id="banner-status-badge" class="channel-badge ${banner.enabled ? 'active' : 'empty'}">${banner.enabled ? 'مفعّل' : 'موقوف'}</span>
+        </div>
+
+        <form id="banner-config-form" class="banner-form">
+          <div class="channels-toolbar">
+            <label class="banner-toggle">
+              <input id="banner-enabled" type="checkbox" ${banner.enabled ? 'checked' : ''} />
+              <span>تفعيل إعلان البانر في صفحة الانتظار</span>
+            </label>
+            <div class="filter-group">
+              <button type="button" data-banner-mode="code" class="chip ${bannerMode === 'code' ? 'active' : ''}">كود إعلان (HTML / Script)</button>
+              <button type="button" data-banner-mode="image" class="chip ${bannerMode === 'image' ? 'active' : ''}">صورة بانر + رابط</button>
+            </div>
+          </div>
+
+          <div id="banner-code-panel" ${bannerMode === 'code' ? '' : 'hidden'}>
+            <textarea
+              id="banner-html-code"
+              dir="ltr"
+              class="channels-input banner-textarea"
+              placeholder="<script ...></script> أو كود إعلان البانر (AdSense / Adsterra / Monetag)"
+            >${esc(banner.htmlCode || '')}</textarea>
+          </div>
+
+          <div id="banner-image-panel" class="banner-image-fields" ${bannerMode === 'image' ? '' : 'hidden'}>
+            <input
+              id="banner-image-url"
+              type="url"
+              dir="ltr"
+              class="channels-input"
+              value="${esc(banner.imageUrl || '')}"
+              placeholder="رابط صورة البانر (https://...)"
+            />
+            <input
+              id="banner-click-url"
+              type="url"
+              dir="ltr"
+              class="channels-input"
+              value="${esc(banner.clickUrl || '')}"
+              placeholder="رابط التوجيه عند الضغط على البانر (اختياري — https://...)"
+            />
+            <div id="banner-preview-box" class="banner-preview-box" ${banner.imageUrl ? '' : 'hidden'}>
+              <img id="banner-preview-img" src="${esc(banner.imageUrl || '')}" alt="معاينة البانر" />
+            </div>
+          </div>
+
+          <div class="channel-actions">
+            <button type="submit" id="banner-save-btn" class="btn btn-live">حفظ إعدادات البانر</button>
+            <span id="banner-saved-msg" class="channel-saved-msg" hidden>تم الحفظ ✓</span>
+          </div>
+        </form>
+      </div>
+
       <div class="channels-card">
         <div>
           <h2 style="margin:0 0 6px">إدارة روابط القنوات الناقلة</h2>
@@ -932,6 +1004,67 @@ async function renderChannels() {
         <div id="channels-list" class="channels-list"></div>
       </div>
     </div>`;
+
+  const codePanel = document.getElementById('banner-code-panel');
+  const imagePanel = document.getElementById('banner-image-panel');
+  const imageUrlInput = document.getElementById('banner-image-url');
+  const previewBox = document.getElementById('banner-preview-box');
+  const previewImg = document.getElementById('banner-preview-img');
+  const statusBadge = document.getElementById('banner-status-badge');
+
+  overviewEl.querySelectorAll('[data-banner-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      bannerMode = btn.dataset.bannerMode === 'image' ? 'image' : 'code';
+      overviewEl.querySelectorAll('[data-banner-mode]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.bannerMode === bannerMode);
+      });
+      codePanel.hidden = bannerMode !== 'code';
+      imagePanel.hidden = bannerMode !== 'image';
+    });
+  });
+
+  imageUrlInput.addEventListener('input', () => {
+    const val = imageUrlInput.value.trim();
+    if (/^https?:\/\//i.test(val)) {
+      previewImg.src = val;
+      previewBox.hidden = false;
+    } else {
+      previewBox.hidden = true;
+    }
+  });
+
+  document.getElementById('banner-config-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const saveBtn = document.getElementById('banner-save-btn');
+    const savedMsg = document.getElementById('banner-saved-msg');
+    const enabled = document.getElementById('banner-enabled').checked;
+    const htmlCode = document.getElementById('banner-html-code').value.trim();
+    const imageUrl = imageUrlInput.value.trim();
+    const clickUrl = document.getElementById('banner-click-url').value.trim();
+
+    saveBtn.disabled = true;
+    deskError.hidden = true;
+    savedMsg.hidden = true;
+    try {
+      const saved = (
+        await api('/broadcast-channels/banner', {
+          method: 'PUT',
+          body: JSON.stringify({ enabled, mode: bannerMode, htmlCode, imageUrl, clickUrl }),
+        })
+      ).data;
+      statusBadge.className = `channel-badge ${saved.enabled ? 'active' : 'empty'}`;
+      statusBadge.textContent = saved.enabled ? 'مفعّل' : 'موقوف';
+      savedMsg.hidden = false;
+      setTimeout(() => {
+        savedMsg.hidden = true;
+      }, 2500);
+    } catch (err) {
+      deskError.hidden = false;
+      deskError.textContent = err.message || 'تعذر حفظ إعدادات البانر';
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
 
   document.getElementById('channel-add-form').addEventListener('submit', async (event) => {
     event.preventDefault();

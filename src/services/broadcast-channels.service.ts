@@ -329,3 +329,97 @@ export async function resolveBroadcastChannelForRedirect(opts: {
   if (!/^https?:\/\//i.test(trimmed)) return null;
   return { id: row.id, name: row.name, url: trimmed };
 }
+
+export type RedirectBannerMode = 'code' | 'image';
+
+export type RedirectBannerConfig = {
+  enabled: boolean;
+  mode: RedirectBannerMode;
+  htmlCode: string;
+  imageUrl: string;
+  clickUrl: string;
+  updatedAt: string | null;
+};
+
+const DEFAULT_BANNER_CONFIG: RedirectBannerConfig = {
+  enabled: false,
+  mode: 'code',
+  htmlCode: '',
+  imageUrl: '',
+  clickUrl: '',
+  updatedAt: null,
+};
+
+export async function getRedirectBannerConfig(): Promise<RedirectBannerConfig> {
+  try {
+    const row = await prisma.channelRedirectBanner.findUnique({
+      where: { id: 'default' },
+    });
+    if (!row) return { ...DEFAULT_BANNER_CONFIG };
+    return {
+      enabled: Boolean(row.enabled),
+      mode: row.mode === 'image' ? 'image' : 'code',
+      htmlCode: row.htmlCode ?? '',
+      imageUrl: row.imageUrl ?? '',
+      clickUrl: row.clickUrl ?? '',
+      updatedAt: row.updatedAt ? row.updatedAt.toISOString() : null,
+    };
+  } catch (err) {
+    logger.warn('[BroadcastChannels] Failed to load redirect banner config:', err);
+    return { ...DEFAULT_BANNER_CONFIG };
+  }
+}
+
+export async function saveRedirectBannerConfig(input: {
+  enabled?: unknown;
+  mode?: unknown;
+  htmlCode?: unknown;
+  imageUrl?: unknown;
+  clickUrl?: unknown;
+}): Promise<RedirectBannerConfig> {
+  const enabled = Boolean(input.enabled);
+  const mode: RedirectBannerMode = input.mode === 'image' ? 'image' : 'code';
+
+  const htmlCodeRaw = typeof input.htmlCode === 'string' ? input.htmlCode.trim() : '';
+  if (htmlCodeRaw.length > 20000) {
+    throw new BroadcastChannelError(400, 'كود الإعلان طويل جداً (الحد الأقصى 20,000 حرف)');
+  }
+
+  const imageUrl = validateChannelUrl(input.imageUrl);
+  const clickUrl = validateChannelUrl(input.clickUrl);
+
+  if (enabled && mode === 'image' && !imageUrl) {
+    throw new BroadcastChannelError(400, 'يرجى إدخال رابط صورة البانر عند تفعيل وضع الصورة');
+  }
+  if (enabled && mode === 'code' && !htmlCodeRaw) {
+    throw new BroadcastChannelError(400, 'يرجى إدخال كود الإعلان عند تفعيل وضع الكود');
+  }
+
+  const row = await prisma.channelRedirectBanner.upsert({
+    where: { id: 'default' },
+    create: {
+      id: 'default',
+      enabled,
+      mode,
+      htmlCode: htmlCodeRaw || null,
+      imageUrl,
+      clickUrl,
+    },
+    update: {
+      enabled,
+      mode,
+      htmlCode: htmlCodeRaw || null,
+      imageUrl,
+      clickUrl,
+    },
+  });
+
+  return {
+    enabled: Boolean(row.enabled),
+    mode: row.mode === 'image' ? 'image' : 'code',
+    htmlCode: row.htmlCode ?? '',
+    imageUrl: row.imageUrl ?? '',
+    clickUrl: row.clickUrl ?? '',
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}

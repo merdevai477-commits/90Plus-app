@@ -43,7 +43,9 @@ import { clearAppUpdateNotice, getAppUpdateNotice, publishAppUpdateNotice } from
 import {
   BroadcastChannelError,
   deleteBroadcastChannel,
+  getRedirectBannerConfig,
   listBroadcastChannels,
+  saveRedirectBannerConfig,
   updateBroadcastChannelUrl,
   upsertBroadcastChannel,
 } from '../services/broadcast-channels.service';
@@ -483,6 +485,37 @@ router.post('/xp/adjust', requireAssSession, async (req: Request, res: Response)
 // ---------------------------------------------------------------------------
 // Broadcast Channels Links Management
 // ---------------------------------------------------------------------------
+
+router.get('/broadcast-channels/banner', requireAssSession, async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const data = await getRedirectBannerConfig();
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ status: 'SUCCESS', data });
+  } catch (err) {
+    logger.error('[AsS] get redirect banner failed:', err);
+    res.status(500).json({ status: 'ERROR', message: 'تعذر تحميل إعدادات البانر' });
+  }
+});
+
+router.put('/broadcast-channels/banner', requireAssSession, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const data = await saveRedirectBannerConfig({
+      enabled: req.body?.enabled,
+      mode: req.body?.mode,
+      htmlCode: req.body?.htmlCode,
+      imageUrl: req.body?.imageUrl,
+      clickUrl: req.body?.clickUrl,
+    });
+    res.json({ status: 'SUCCESS', data });
+  } catch (err) {
+    if (err instanceof BroadcastChannelError) {
+      res.status(err.status).json({ status: 'ERROR', message: err.message });
+      return;
+    }
+    logger.error('[AsS] save redirect banner failed:', err);
+    res.status(500).json({ status: 'ERROR', message: 'تعذر حفظ إعدادات البانر' });
+  }
+});
 
 router.get('/broadcast-channels', requireAssSession, async (_req: Request, res: Response): Promise<void> => {
   try {

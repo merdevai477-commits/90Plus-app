@@ -3849,3 +3849,15 @@ model BroadcastChannelLink {
   @@index([updatedAt(sort: Desc)])
   @@map("broadcast_channel_links")
 }
+
+model ChannelRedirectBanner {
+  id        String   @id @default("default")
+  enabled   Boolean  @default(false)
+  mode      String   @default("code") // "code" | "image"
+  htmlCode  String?
+  imageUrl  String?
+  clickUrl  String?
+  updatedAt DateTime @updatedAt
+
+  @@map("channel_redirect_banners")
+}
