@@ -669,6 +669,38 @@ app.get(
     },
 );
 
+const LIVE_PAGE_CSP = helmet.contentSecurityPolicy({
+    useDefaults: false,
+    directives: {
+        defaultSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        frameSrc: ['https://912acsss8af382.siiir.online'],
+        baseUri: ["'self'"],
+        objectSrc: ["'none'"],
+        formAction: ["'self'"],
+        frameAncestors: ["'self'"],
+    },
+});
+
+app.get(
+    ['/live', '/live/', '/live/index.html'],
+    LIVE_PAGE_CSP,
+    (_req: Request, res: Response) => {
+        const filePath = path.join(publicPath, 'live', 'index.html');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+        res.sendFile(filePath, (err) => {
+            if (err) {
+                logger.error('Failed to send live page:', err);
+                if (!res.headersSent) {
+                    res.status(500).send('Live page unavailable');
+                }
+            }
+        });
+    },
+);
+
 // Serve static files from public directory
 app.use(express.static(publicPath));
 app.use(express.static(resolveWebDistDir(), { index: false }));
