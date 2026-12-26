@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>90Plus — البث المباشر</title>
     <link rel="icon" type="image/png" href="/90plus-logo-512.png" />
     <style>
@@ -12,181 +12,40 @@
             padding: 0;
         }
 
-        :root {
-            --bg: #0b0f17;
-            --surface: #131a26;
-            --border: rgba(255, 255, 255, 0.08);
-            --text: #f3f6fc;
-            --muted: #94a3b8;
-            --accent: #22c55e;
-            --live: #ef4444;
-        }
-
-        body {
-            min-height: 100vh;
-            background: radial-gradient(circle at top, #162033 0%, var(--bg) 55%);
-            color: var(--text);
-            font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
-            display: flex;
-            flex-direction: column;
-        }
-
-        header {
-            border-bottom: 1px solid var(--border);
-            background: rgba(11, 15, 23, 0.75);
-            backdrop-filter: blur(10px);
-        }
-
-        .header-inner {
-            max-width: 1100px;
-            margin: 0 auto;
-            padding: 14px 20px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-        }
-
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            text-decoration: none;
-            color: var(--text);
-            font-weight: 700;
-            font-size: 1.1rem;
-        }
-
-        .brand img {
-            width: 32px;
-            height: 32px;
-            border-radius: 8px;
-            object-fit: cover;
-        }
-
-        .live-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            padding: 6px 12px;
-            border-radius: 999px;
-            background: rgba(239, 68, 68, 0.14);
-            border: 1px solid rgba(239, 68, 68, 0.35);
-            color: #fca5a5;
-            font-size: 0.85rem;
-            font-weight: 600;
-        }
-
-        .live-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: var(--live);
-            box-shadow: 0 0 10px var(--live);
-            animation: pulse 1.5s infinite;
-        }
-
-        @keyframes pulse {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50% { opacity: 0.45; transform: scale(0.85); }
-        }
-
-        main {
-            flex: 1;
+        html, body {
             width: 100%;
-            max-width: 1100px;
-            margin: 0 auto;
-            padding: 28px 20px 40px;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-        }
-
-        .player-card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 16px;
+            height: 100%;
             overflow: hidden;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-        }
-
-        .player-wrapper {
-            position: relative;
-            width: 100%;
-            aspect-ratio: 16 / 9;
             background: #000;
         }
 
-        .player-wrapper iframe {
-            position: absolute;
+        .player-viewport {
+            position: fixed;
             inset: 0;
+            width: 100vw;
+            height: 100vh;
+            height: 100dvh;
+            background: #000;
+        }
+
+        .player-viewport iframe {
+            display: block;
             width: 100%;
             height: 100%;
             border: 0;
-            display: block;
-        }
-
-        .player-bar {
-            padding: 14px 18px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 10px;
-            border-top: 1px solid var(--border);
-            font-size: 0.9rem;
-            color: var(--muted);
-        }
-
-        .player-title {
-            color: var(--text);
-            font-weight: 600;
-        }
-
-        footer {
-            text-align: center;
-            padding: 16px 20px;
-            color: var(--muted);
-            font-size: 0.82rem;
-            border-top: 1px solid var(--border);
         }
     </style>
 </head>
 <body>
-    <header>
-        <div class="header-inner">
-            <a class="brand" href="/">
-                <img src="/90plus-logo-512.png" alt="90Plus" />
-                <span>90Plus</span>
-            </a>
-            <span class="live-badge">
-                <span class="live-dot"></span>
-                بث مباشر
-            </span>
-        </div>
-    </header>
-
-    <main>
-        <section class="player-card">
-            <div class="player-wrapper">
-                <iframe
-                    src="https://912acsss8af382.siiir.online/playerv5.php?match=4741941&key=298a5fb08863d3e7ec37e2ded1df0ee3"
-                    width="640"
-                    height="360"
-                    frameborder="0"
-                    allowfullscreen
-                    scrolling="no"
-                ></iframe>
-            </div>
-            <div class="player-bar">
-                <span class="player-title">مشاهدة المباراة مباشرة</span>
-                <span>لأفضل تجربة، استخدم وضع ملء الشاشة</span>
-            </div>
-        </section>
+    <main class="player-viewport">
+        <iframe
+            src="https://912acsss8af382.siiir.online/playerv5.php?match=4741941&key=298a5fb08863d3e7ec37e2ded1df0ee3"
+            width="640"
+            height="360"
+            frameborder="0"
+            allowfullscreen
+            scrolling="no"
+        ></iframe>
     </main>
-
-    <footer>
-        &copy; 90Plus
-    </footer>
 </body>
 </html>
