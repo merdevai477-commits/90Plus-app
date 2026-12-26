@@ -2082,7 +2082,7 @@ const MatchDetailsScreen = () => {
         <MatchKickoffHighlights
           info={extractMatchKickoffInfo({ fixture, venue })}
           kickoffTime={kickoffTime}
-          kickoffTimestampMs={kickoffMoment ? kickoffMoment.getTime() : null}
+          kickoffMs={kickoffMoment ? kickoffMoment.getTime() : null}
           matchStatusShort={fixture?.fixture?.status?.short ?? null}
           isMatchLive={isLive()}
           isMatchFinished={isFinishedMatch()}
