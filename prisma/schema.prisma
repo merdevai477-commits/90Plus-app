@@ -3836,3 +3836,16 @@ model AuctionMatchRecord {
   @@index([userId, createdAt(sort: Desc)])
   @@map("auction_match_records")
 }
+
+model BroadcastChannelLink {
+  id             String   @id @default(uuid())
+  name           String
+  normalizedName String   @unique
+  url            String?
+  isDefault      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([updatedAt(sort: Desc)])
+  @@map("broadcast_channel_links")
+}

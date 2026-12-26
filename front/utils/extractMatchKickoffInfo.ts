@@ -9,6 +9,7 @@ export type MatchKickoffInfo = {
   refereeCountry: string | null;
   staff: string | null;
   broadcast: string | null;
+  broadcastChannels: string[];
 };
 
 type VenueLike = {
@@ -77,7 +78,8 @@ export function extractMatchKickoffInfo(opts: {
   const rawReferee = officials[0] ?? clean(opts.fixture?.fixture?.referee);
   const { name: referee, country: refereeCountry } = splitReferee(rawReferee);
   const staff = officials.slice(1).join(' · ') || null;
-  const broadcast = tvNames(opts.fixture?._tvNetworks).join(' · ') || null;
+  const broadcastChannels = tvNames(opts.fixture?._tvNetworks);
+  const broadcast = broadcastChannels.join(' · ') || null;
 
   return {
     stadiumName: clean(venue?.name) ?? clean(fixtureVenue?.name),
@@ -89,6 +91,7 @@ export function extractMatchKickoffInfo(opts: {
     refereeCountry,
     staff,
     broadcast,
+    broadcastChannels,
   };
 }
 

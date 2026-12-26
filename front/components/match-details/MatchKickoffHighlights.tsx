@@ -1,8 +1,15 @@
 /**
  * Pre-kickoff / Information tab: fan vote + stadium + fact grid (Figma 1700:10690).
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, StyleSheet, Pressable, type ImageSourcePropType } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Linking,
+  View,
+  StyleSheet,
+  Pressable,
+  type ImageSourcePropType,
+} from 'react-native';
 import { Text } from './MatchText';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -16,6 +23,11 @@ import {
   isUnverifiedStadiumCdnUrl,
 } from '../../utils/fetchStadiumImage';
 import { useMatchDetailsTheme } from '../../hooks/useMatchDetailsTheme';
+import {
+  checkBroadcastChannels,
+  checkSingleBroadcastChannel,
+  type BroadcastChannelCheck,
+} from '../../services/broadcastChannels.service';
 
 const STADIUM_PLACEHOLDER = require('../../assets/images/splash/splash-logo-v3.png');
 
@@ -168,15 +180,27 @@ function FactTile({
   item,
   ink,
   muted,
+  accent,
   cardBg,
   isDark,
+  broadcastChannels,
+  channelLinks,
+  checkingChannel,
+  onPressChannel,
 }: {
   item: FactCard;
   ink: string;
   muted: string;
+  accent: string;
   cardBg: string;
   isDark: boolean;
+  broadcastChannels?: string[];
+  channelLinks?: Record<string, BroadcastChannelCheck>;
+  checkingChannel?: string | null;
+  onPressChannel?: (channelName: string) => void;
 }) {
+  const isBroadcast = item.key === 'broadcast' && broadcastChannels && broadcastChannels.length > 0;
+
   return (
     <View style={[styles.factCard, CARD_SHADOW, { backgroundColor: cardBg }]}>
       <View style={styles.factHeader}>
@@ -186,9 +210,69 @@ function FactTile({
         <IconBox source={item.icon} isDark={isDark} />
       </View>
       <View style={styles.factBody}>
-        <Text style={[styles.factValue, { color: ink }]} numberOfLines={2}>
-          {item.value}
-        </Text>
+        {isBroadcast ? (
+          <View style={styles.channelList}>
+            {broadcastChannels.map((channelName) => {
+              const entry = channelLinks?.[channelName];
+              const isClickable = Boolean(entry?.hasLink);
+              const isBusy = checkingChannel === channelName;
+
+              if (!isClickable) {
+                return (
+                  <Text
+                    key={channelName}
+                    style={[styles.factValue, { color: ink }]}
+                    numberOfLines={2}
+                  >
+                    {channelName}
+                  </Text>
+                );
+              }
+
+              return (
+                <Pressable
+                  key={channelName}
+                  onPress={() => onPressChannel?.(channelName)}
+                  disabled={isBusy}
+                  accessibilityRole="button"
+                  accessibilityLabel={channelName}
+                  style={({ pressed }) => [
+                    styles.channelButton,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(168,85,247,0.18)'
+                        : 'rgba(106,43,217,0.09)',
+                      borderColor: isDark
+                        ? 'rgba(192,132,252,0.45)'
+                        : 'rgba(106,43,217,0.32)',
+                      opacity: pressed || isBusy ? 0.7 : 1,
+                    },
+                  ]}
+                >
+                  {isBusy ? (
+                    <ActivityIndicator size="small" color={accent} />
+                  ) : (
+                    <MaterialCommunityIcons
+                      name="open-in-new"
+                      size={13}
+                      color={accent}
+                    />
+                  )}
+                  <Text
+                    style={[styles.channelButtonText, { color: accent }]}
+                    numberOfLines={2}
+                  >
+                    {channelName}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : (
+          <Text style={[styles.factValue, { color: ink }]} numberOfLines={2}>
+            {item.value}
+          </Text>
+        )}
         {item.subtitle ? (
           <Text style={[styles.factSubtitle, { color: muted }]} numberOfLines={1}>
             {item.subtitle}
@@ -283,6 +367,55 @@ export function MatchKickoffHighlights({
   const hasCard = hasStadium || facts.length > 0;
   const stadiumPhoto = useStadiumPhotoUri(info.stadiumImage, info.stadiumName);
   const [stadiumViewerOpen, setStadiumViewerOpen] = useState(false);
+
+  const broadcastChannels = useMemo(
+    () =>
+      info.broadcastChannels && info.broadcastChannels.length > 0
+        ? info.broadcastChannels
+        : info.broadcast
+          ? info.broadcast
+              .split(' · ')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [],
+    [info.broadcast, info.broadcastChannels],
+  );
+  const broadcastKey = broadcastChannels.join('||');
+  const [channelLinks, setChannelLinks] = useState<Record<string, BroadcastChannelCheck>>({});
+  const [checkingChannel, setCheckingChannel] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!broadcastChannels.length) {
+      setChannelLinks({});
+      return;
+    }
+    let cancelled = false;
+    void checkBroadcastChannels(broadcastChannels)
+      .then((res) => {
+        if (!cancelled) setChannelLinks(res);
+      })
+      .catch(() => {
+        if (!cancelled) setChannelLinks({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [broadcastKey]);
+
+  const handlePressChannel = useCallback(async (channelName: string) => {
+    setCheckingChannel(channelName);
+    try {
+      const fresh = await checkSingleBroadcastChannel(channelName);
+      setChannelLinks((prev) => ({ ...prev, [channelName]: fresh }));
+      if (fresh.hasLink && fresh.redirectUrl) {
+        await Linking.openURL(fresh.redirectUrl);
+      }
+    } catch {
+      // Ignore network/open errors; keep UI responsive
+    } finally {
+      setCheckingChannel((curr) => (curr === channelName ? null : curr));
+    }
+  }, []);
 
   return (
     <View style={styles.wrap}>
@@ -384,8 +517,13 @@ export function MatchKickoffHighlights({
                   item={item}
                   ink={ink}
                   muted={muted}
+                  accent={accent}
                   cardBg={cardBg}
                   isDark={isDark}
+                  broadcastChannels={item.key === 'broadcast' ? broadcastChannels : undefined}
+                  channelLinks={item.key === 'broadcast' ? channelLinks : undefined}
+                  checkingChannel={item.key === 'broadcast' ? checkingChannel : undefined}
+                  onPressChannel={item.key === 'broadcast' ? handlePressChannel : undefined}
                 />
               ))}
             </View>
@@ -598,6 +736,29 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     width: '100%',
     writingDirection: 'rtl',
+  },
+  channelList: {
+    width: '100%',
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  channelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+    maxWidth: '100%',
+  },
+  channelButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 18,
+    textAlign: 'right',
+    flexShrink: 1,
   },
   empty: {
     fontSize: 13,

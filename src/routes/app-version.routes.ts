@@ -11,6 +11,7 @@ import { requireAdmin } from '../middleware/admin.middleware';
 import { logger } from '../utils/logger';
 import { ErrorCode, sendError } from '../constants/errors';
 import { getAppUpdateNotice } from '../services/app-update-notice.service';
+import { checkBroadcastChannels } from '../services/broadcast-channels.service';
 
 const router = Router();
 
@@ -118,6 +119,52 @@ router.get('/update-notice', async (_req: Request, res: Response): Promise<void>
     const notice = await getAppUpdateNotice();
     res.set('Cache-Control', 'no-store');
     res.json({ status: 'SUCCESS', data: notice });
+});
+
+/**
+ * GET /api/app/broadcast-channels/check
+ * Public endpoint: checks whether one or more broadcast channel names have configured links.
+ * Query: ?name=beIN+SPORTS+1 or ?names=beIN+SPORTS+1||ON+Time+Sports+1 (or repeated ?name=...)
+ */
+router.get('/broadcast-channels/check', async (req: Request, res: Response): Promise<void> => {
+    try {
+        const names: string[] = [];
+        const rawName = req.query.name;
+        if (typeof rawName === 'string' && rawName.trim()) {
+            names.push(rawName.trim());
+        } else if (Array.isArray(rawName)) {
+            for (const entry of rawName) {
+                if (typeof entry === 'string' && entry.trim()) names.push(entry.trim());
+            }
+        }
+        const rawNames = req.query.names;
+        if (typeof rawNames === 'string' && rawNames.trim()) {
+            for (const part of rawNames.split('||')) {
+                const cleaned = part.trim();
+                if (cleaned) names.push(cleaned);
+            }
+        } else if (Array.isArray(rawNames)) {
+            for (const entry of rawNames) {
+                if (typeof entry === 'string') {
+                    for (const part of entry.split('||')) {
+                        const cleaned = part.trim();
+                        if (cleaned) names.push(cleaned);
+                    }
+                }
+            }
+        }
+
+        const unique = Array.from(new Set(names)).slice(0, 20);
+        const channels = await checkBroadcastChannels(unique);
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            status: 'SUCCESS',
+            data: { channels },
+        });
+    } catch (error: any) {
+        logger.error('Broadcast channel check error:', error);
+        sendError(req, res, ErrorCode.INTERNAL, 'Internal server error');
+    }
 });
 
 router.get('/features', (_req: Request, res: Response): void => {

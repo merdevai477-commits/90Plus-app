@@ -31,6 +31,7 @@ import {
   map365VenueFields,
   pick365BroadcastNames,
 } from '../utils/scores365-match-info.util';
+import { recordDiscoveredBroadcastChannels } from './broadcast-channels.service';
 import { resolveVenueImage } from './stadium-image.service';
 import {
   MAX_PLAUSIBLE_STOPPAGE,
@@ -1704,6 +1705,7 @@ export function synthesizeBaseFrom365Game(
     game.tvNetworks,
     Number.isFinite(preferredTvCountry) ? preferredTvCountry : 131,
   );
+  recordDiscoveredBroadcastChannels(tvNetworks);
   // Synthetic base is always non-swapped (teams taken straight from the 365 game).
   const { extratime, penalty } = resolve365ExtraAndPenalty(
     game,
@@ -2754,6 +2756,7 @@ export async function mapScores365ToApiFootballFixture(
     : [];
   const nextOfficials = officials.length ? officials : officialsFromBase;
   const nextTvNetworks = tvNetworks.length ? tvNetworks : tvFromBase;
+  recordDiscoveredBroadcastChannels(nextTvNetworks);
 
   return {
     ...base,

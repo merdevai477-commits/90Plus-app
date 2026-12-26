@@ -31,6 +31,7 @@ const PAGE_TITLES = {
   'reel-comments': 'تعليقات الريلز',
   badges: 'الشارات',
   'seed-xp': 'حساب البذرة',
+  channels: 'روابط القنوات',
   'app-update': 'تحديث التطبيق',
 };
 
@@ -76,6 +77,9 @@ const STATE = {
   badgeDefs: [],
   candidates: [],
   peopleById: {},
+  channels: [],
+  channelQuery: '',
+  channelFilter: 'all',
 };
 
 function esc(value) {
@@ -775,6 +779,210 @@ async function renderAppUpdate() {
   });
 }
 
+function renderChannelsRows() {
+  const listEl = document.getElementById('channels-list');
+  const summaryEl = document.getElementById('channels-summary');
+  if (!listEl) return;
+
+  const q = STATE.channelQuery.trim().toLowerCase();
+  const total = STATE.channels.length;
+  const linkedCount = STATE.channels.filter((c) => Boolean(c.url)).length;
+  if (summaryEl) {
+    summaryEl.textContent = `إجمالي القنوات: ${num(total)} · مفعّلة برابط: ${num(linkedCount)} · بدون رابط: ${num(total - linkedCount)}`;
+  }
+
+  const filtered = STATE.channels.filter((ch) => {
+    if (STATE.channelFilter === 'linked' && !ch.url) return false;
+    if (STATE.channelFilter === 'empty' && ch.url) return false;
+    if (q && !ch.name.toLowerCase().includes(q) && !(ch.url || '').toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<p class="muted">لا توجد قنوات مطابقة للبحث.</p>';
+    return;
+  }
+
+  listEl.innerHTML = filtered
+    .map((ch) => {
+      const hasLink = Boolean(ch.url);
+      return `
+        <div class="channel-row ${hasLink ? 'has-link' : ''}" data-channel-id="${esc(ch.id)}">
+          <div class="channel-meta">
+            <div class="channel-name">${esc(ch.name)}</div>
+            <span class="channel-badge ${hasLink ? 'active' : 'empty'}">${hasLink ? 'مفعّل' : 'بدون رابط'}</span>
+          </div>
+          <input
+            type="url"
+            dir="ltr"
+            class="channels-input channel-url-input"
+            data-url-input="${esc(ch.id)}"
+            value="${esc(ch.url || '')}"
+            placeholder="https://example.com/stream"
+          />
+          <div class="channel-actions">
+            <button type="button" class="btn btn-live" data-save-channel="${esc(ch.id)}">حفظ</button>
+            ${
+              hasLink
+                ? `<a class="btn btn-ghost" href="/go/channel?id=${encodeURIComponent(ch.id)}" target="_blank" rel="noopener noreferrer">تجربة</a>`
+                : ''
+            }
+            <button type="button" class="btn btn-danger" data-delete-channel="${esc(ch.id)}">حذف</button>
+            <span class="channel-saved-msg" data-saved-msg="${esc(ch.id)}" hidden>تم الحفظ ✓</span>
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  listEl.querySelectorAll('[data-save-channel]').forEach((btn) => {
+    btn.addEventListener('click', () => saveChannelRow(btn.dataset.saveChannel));
+  });
+  listEl.querySelectorAll('[data-url-input]').forEach((input) => {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveChannelRow(input.dataset.urlInput);
+      }
+    });
+  });
+  listEl.querySelectorAll('[data-delete-channel]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.deleteChannel;
+      const ch = STATE.channels.find((c) => c.id === id);
+      if (!ch) return;
+      if (!window.confirm(`حذف قناة "${ch.name}"؟`)) return;
+      btn.disabled = true;
+      deskError.hidden = true;
+      try {
+        await api(`/broadcast-channels/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        STATE.channels = STATE.channels.filter((c) => c.id !== id);
+        renderChannelsRows();
+      } catch (err) {
+        deskError.hidden = false;
+        deskError.textContent = err.message || 'تعذر حذف القناة';
+        btn.disabled = false;
+      }
+    });
+  });
+}
+
+async function saveChannelRow(id) {
+  const input = document.querySelector(`[data-url-input="${CSS.escape(id)}"]`);
+  const btn = document.querySelector(`[data-save-channel="${CSS.escape(id)}"]`);
+  if (!input || !btn) return;
+  const url = input.value.trim();
+  btn.disabled = true;
+  deskError.hidden = true;
+  try {
+    const res = await api(`/broadcast-channels/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ url }),
+    });
+    const updated = res.data;
+    STATE.channels = STATE.channels.map((c) => (c.id === id ? updated : c));
+    renderChannelsRows();
+    const msg = document.querySelector(`[data-saved-msg="${CSS.escape(id)}"]`);
+    if (msg) {
+      msg.hidden = false;
+      setTimeout(() => {
+        if (msg) msg.hidden = true;
+      }, 2200);
+    }
+  } catch (err) {
+    deskError.hidden = false;
+    deskError.textContent = err.message || 'تعذر حفظ الرابط';
+    btn.disabled = false;
+  }
+}
+
+async function renderChannels() {
+  const res = await api('/broadcast-channels');
+  STATE.channels = Array.isArray(res.data) ? res.data : [];
+
+  overviewEl.innerHTML = `
+    <div class="channels-shell">
+      <div class="channels-card">
+        <div>
+          <h2 style="margin:0 0 6px">إدارة روابط القنوات الناقلة</h2>
+          <p class="muted" style="margin:0">
+            أي قناة تضيف لها رابط هتبقى قابلة للنقر في صفحة تفاصيل المباراة، وهتفتح المتصفح بعداد تحويل من 5 لـ 1 ثم تنقل المستخدم للرابط. القنوات بدون رابط تبقى غير قابلة للنقر.
+          </p>
+        </div>
+        <form id="channel-add-form" class="channels-add-form">
+          <input id="new-channel-name" type="text" maxlength="120" required class="channels-input" placeholder="اسم القناة (مثال: beIN SPORTS 1)" />
+          <input id="new-channel-url" type="url" dir="ltr" class="channels-input" placeholder="الرابط (اختياري — تقدر تسيبه فاضي وتملاه بعدين)" />
+          <button type="submit" id="new-channel-btn" class="btn btn-live">إضافة قناة</button>
+        </form>
+      </div>
+
+      <div class="channels-card">
+        <div class="channels-toolbar">
+          <div id="channels-summary" class="muted" style="font-size:13px;font-weight:700"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input id="channels-search" type="search" class="channels-input" style="min-width:200px" placeholder="ابحث عن قناة..." value="${esc(STATE.channelQuery)}" />
+            <div class="filter-group">
+              <button type="button" data-ch-filter="all" class="chip ${STATE.channelFilter === 'all' ? 'active' : ''}">الكل</button>
+              <button type="button" data-ch-filter="linked" class="chip ${STATE.channelFilter === 'linked' ? 'active' : ''}">بها رابط</button>
+              <button type="button" data-ch-filter="empty" class="chip ${STATE.channelFilter === 'empty' ? 'active' : ''}">بدون رابط</button>
+            </div>
+          </div>
+        </div>
+        <div id="channels-list" class="channels-list"></div>
+      </div>
+    </div>`;
+
+  document.getElementById('channel-add-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const nameEl = document.getElementById('new-channel-name');
+    const urlEl = document.getElementById('new-channel-url');
+    const btn = document.getElementById('new-channel-btn');
+    const name = nameEl.value.trim();
+    const url = urlEl.value.trim();
+    if (!name) return;
+    btn.disabled = true;
+    deskError.hidden = true;
+    try {
+      const saved = (
+        await api('/broadcast-channels', {
+          method: 'POST',
+          body: JSON.stringify({ name, url }),
+        })
+      ).data;
+      const exists = STATE.channels.some((c) => c.id === saved.id);
+      STATE.channels = exists
+        ? STATE.channels.map((c) => (c.id === saved.id ? saved : c))
+        : [...STATE.channels, saved].sort((a, b) => a.name.localeCompare(b.name));
+      nameEl.value = '';
+      urlEl.value = '';
+      renderChannelsRows();
+    } catch (err) {
+      deskError.hidden = false;
+      deskError.textContent = err.message || 'تعذر إضافة القناة';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('channels-search').addEventListener('input', (event) => {
+    STATE.channelQuery = event.target.value;
+    renderChannelsRows();
+  });
+
+  overviewEl.querySelectorAll('[data-ch-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      STATE.channelFilter = btn.dataset.chFilter;
+      overviewEl.querySelectorAll('[data-ch-filter]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.chFilter === STATE.channelFilter);
+      });
+      renderChannelsRows();
+    });
+  });
+
+  renderChannelsRows();
+}
+
 async function load() {
   if (STATE.inflight) return STATE.inflight;
   deskError.hidden = true;
@@ -796,6 +1004,12 @@ async function load() {
         cardsEl.hidden = true;
         overviewEl.hidden = false;
         await renderSeedXp();
+        return;
+      }
+      if (STATE.tab === 'channels') {
+        cardsEl.hidden = true;
+        overviewEl.hidden = false;
+        await renderChannels();
         return;
       }
       if (STATE.tab === 'app-update') {

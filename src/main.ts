@@ -285,6 +285,11 @@ import newsRoutes from './routes/news.routes';
 import fs from 'fs';
 import path from 'path';
 import { resolvePublicDir, resolveSiteFile, resolveWebDistDir } from './utils/public-path.util';
+import { resolveBroadcastChannelForRedirect } from './services/broadcast-channels.service';
+import {
+    renderChannelRedirectHtml,
+    renderChannelUnavailableHtml,
+} from './utils/channel-redirect-page.util';
 import {
     CLERK_SIGN_IN_URL,
     CLERK_SIGN_UP_URL,
@@ -701,6 +706,45 @@ app.get(
     },
 );
 
+const CHANNEL_REDIRECT_CSP = helmet.contentSecurityPolicy({
+    directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        imgSrc: ["'self'", 'data:'],
+        objectSrc: ["'none'"],
+        formAction: ["'none'"],
+        frameAncestors: ["'none'"],
+    },
+});
+
+app.get('/go/channel', CHANNEL_REDIRECT_CSP, async (req: Request, res: Response) => {
+    try {
+        const id = typeof req.query.id === 'string' ? req.query.id : undefined;
+        const name = typeof req.query.name === 'string' ? req.query.name : undefined;
+        const channel = await resolveBroadcastChannelForRedirect({ id, name });
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        if (!channel) {
+            res.status(404).send(renderChannelUnavailableHtml(name));
+            return;
+        }
+        res.send(
+            renderChannelRedirectHtml({
+                channelName: channel.name,
+                targetUrl: channel.url,
+            }),
+        );
+    } catch (err) {
+        logger.error('Failed to render channel redirect page:', err);
+        if (!res.headersSent) {
+            res.status(500).send(renderChannelUnavailableHtml());
+        }
+    }
+});
+
 // Serve static files from public directory
 app.use(express.static(publicPath));
 app.use(express.static(resolveWebDistDir(), { index: false }));
@@ -773,6 +817,7 @@ const CATCH_ALL_EXCLUDED_PREFIXES = [
     '/apple-app-site-association',
     '/health',
     '/embed',
+    '/go',
 ];
 app.get('*', (req: Request, res: Response, next: NextFunction) => {
     const isExcluded = CATCH_ALL_EXCLUDED_PREFIXES.some((prefix) =>

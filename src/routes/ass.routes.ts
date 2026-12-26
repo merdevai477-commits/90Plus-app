@@ -40,6 +40,13 @@ import {
 } from '../services/elite-badge.service';
 import { listBadgeCandidates, searchBadgeUsers } from '../services/elite-badge-candidates.service';
 import { clearAppUpdateNotice, getAppUpdateNotice, publishAppUpdateNotice } from '../services/app-update-notice.service';
+import {
+  BroadcastChannelError,
+  deleteBroadcastChannel,
+  listBroadcastChannels,
+  updateBroadcastChannelUrl,
+  upsertBroadcastChannel,
+} from '../services/broadcast-channels.service';
 import type { EliteAwardDuration } from '../data/elite-badge-catalog';
 
 const router = Router();
@@ -470,6 +477,65 @@ router.post('/xp/adjust', requireAssSession, async (req: Request, res: Response)
   } catch (err) {
     logger.error('[AsS] XP adjust failed:', err);
     res.status(500).json({ status: 'ERROR', message: 'Failed to adjust XP' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Broadcast Channels Links Management
+// ---------------------------------------------------------------------------
+
+router.get('/broadcast-channels', requireAssSession, async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const data = await listBroadcastChannels();
+    res.set('Cache-Control', 'private, no-store');
+    res.json({ status: 'SUCCESS', data });
+  } catch (err) {
+    logger.error('[AsS] list broadcast channels failed:', err);
+    res.status(500).json({ status: 'ERROR', message: 'تعذر تحميل القنوات' });
+  }
+});
+
+router.post('/broadcast-channels', requireAssSession, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const row = await upsertBroadcastChannel(req.body?.name, req.body?.url);
+    res.json({ status: 'SUCCESS', data: row });
+  } catch (err) {
+    if (err instanceof BroadcastChannelError) {
+      res.status(err.status).json({ status: 'ERROR', message: err.message });
+      return;
+    }
+    logger.error('[AsS] upsert broadcast channel failed:', err);
+    res.status(500).json({ status: 'ERROR', message: 'تعذر حفظ القناة' });
+  }
+});
+
+router.put('/broadcast-channels/:id', requireAssSession, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id ?? '');
+    const row = await updateBroadcastChannelUrl(id, req.body?.url);
+    res.json({ status: 'SUCCESS', data: row });
+  } catch (err) {
+    if (err instanceof BroadcastChannelError) {
+      res.status(err.status).json({ status: 'ERROR', message: err.message });
+      return;
+    }
+    logger.error('[AsS] update broadcast channel failed:', err);
+    res.status(500).json({ status: 'ERROR', message: 'تعذر تحديث رابط القناة' });
+  }
+});
+
+router.delete('/broadcast-channels/:id', requireAssSession, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id ?? '');
+    await deleteBroadcastChannel(id);
+    res.json({ status: 'SUCCESS' });
+  } catch (err) {
+    if (err instanceof BroadcastChannelError) {
+      res.status(err.status).json({ status: 'ERROR', message: err.message });
+      return;
+    }
+    logger.error('[AsS] delete broadcast channel failed:', err);
+    res.status(500).json({ status: 'ERROR', message: 'تعذر حذف القناة' });
   }
 });
 
