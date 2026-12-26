@@ -2082,6 +2082,10 @@ const MatchDetailsScreen = () => {
         <MatchKickoffHighlights
           info={extractMatchKickoffInfo({ fixture, venue })}
           kickoffTime={kickoffTime}
+          kickoffTimestampMs={kickoffMoment ? kickoffMoment.getTime() : null}
+          matchStatusShort={fixture?.fixture?.status?.short ?? null}
+          isMatchLive={isLive()}
+          isMatchFinished={isFinishedMatch()}
           rtl={language === 'ar'}
           sectionTitle={t.matchDetails.matchInfo || t.matchDetails.highlightsTitle || 'Match Information'}
           sectionHint={t.matchDetails.stadiumAndCoverage || 'Stadium & coverage'}

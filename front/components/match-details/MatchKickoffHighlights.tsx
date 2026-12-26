@@ -1,10 +1,12 @@
 /**
  * Pre-kickoff / Information tab: fan vote + stadium + fact grid (Figma 1700:10690).
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
+  Easing,
   Linking,
   View,
   StyleSheet,
@@ -29,6 +31,7 @@ import {
   checkSingleBroadcastChannel,
   type BroadcastChannelCheck,
 } from '../../services/broadcastChannels.service';
+import { isBroadcastWatchWindowOpen } from '../../utils/broadcastWindow';
 
 const STADIUM_PLACEHOLDER = require('../../assets/images/splash/splash-logo-v3.png');
 
@@ -71,6 +74,10 @@ type FactCard = {
 type Props = {
   info: MatchKickoffInfo;
   kickoffTime?: string | null;
+  kickoffTimestampMs?: number | null;
+  matchStatusShort?: string | null;
+  isMatchLive?: boolean;
+  isMatchFinished?: boolean;
   rtl: boolean;
   autoUpdateTitle: string;
   autoUpdateHint: string;
@@ -177,6 +184,144 @@ function IconBox({ source, isDark }: { source: ImageSourcePropType; isDark: bool
   );
 }
 
+function PulsingChannelButton({
+  channelName,
+  accent,
+  isDark,
+  isBusy,
+  onPress,
+}: {
+  channelName: string;
+  accent: string;
+  isDark: boolean;
+  isBusy: boolean;
+  onPress: () => void;
+}) {
+  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const shimmerAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1200,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: true,
+        }),
+        Animated.delay(500),
+      ]),
+    );
+
+    const shimmerLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(shimmerAnim, {
+          toValue: 1,
+          duration: 1400,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(shimmerAnim, {
+          toValue: 0,
+          duration: 0,
+          useNativeDriver: true,
+        }),
+        Animated.delay(1400),
+      ]),
+    );
+
+    pulseLoop.start();
+    shimmerLoop.start();
+    return () => {
+      pulseLoop.stop();
+      shimmerLoop.stop();
+    };
+  }, [pulseAnim, shimmerAnim]);
+
+  const ringScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 2.2],
+  });
+  const ringOpacity = pulseAnim.interpolate({
+    inputRange: [0, 0.25, 1],
+    outputRange: [0.8, 0.45, 0],
+  });
+  const shimmerTranslateX = shimmerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-140, 200],
+  });
+
+  const dotColor = isDark ? '#A855F7' : '#7C3AED';
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={isBusy}
+      accessibilityRole="button"
+      accessibilityLabel={channelName}
+      style={({ pressed }) => [
+        styles.channelButton,
+        styles.channelButtonGlow,
+        {
+          backgroundColor: isDark
+            ? 'rgba(139,92,246,0.22)'
+            : 'rgba(106,43,217,0.11)',
+          borderColor: isDark
+            ? 'rgba(192,132,252,0.65)'
+            : 'rgba(106,43,217,0.48)',
+          opacity: pressed || isBusy ? 0.72 : 1,
+        },
+      ]}
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.channelShimmerTrack,
+          { transform: [{ translateX: shimmerTranslateX }] },
+        ]}
+      >
+        <LinearGradient
+          colors={
+            isDark
+              ? ['transparent', 'rgba(216,180,254,0.28)', 'transparent']
+              : ['transparent', 'rgba(255,255,255,0.65)', 'transparent']
+          }
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+
+      {isBusy ? (
+        <ActivityIndicator size="small" color={accent} />
+      ) : (
+        <MaterialCommunityIcons name="open-in-new" size={13} color={accent} />
+      )}
+      <Text style={[styles.channelButtonText, { color: accent }]} numberOfLines={2}>
+        {channelName}
+      </Text>
+      <View style={styles.liveBeaconWrap}>
+        <Animated.View
+          style={[
+            styles.liveBeaconRing,
+            {
+              backgroundColor: dotColor,
+              opacity: ringOpacity,
+              transform: [{ scale: ringScale }],
+            },
+          ]}
+        />
+        <View style={[styles.liveBeaconDot, { backgroundColor: dotColor }]} />
+      </View>
+    </Pressable>
+  );
+}
+
 function FactTile({
   item,
   ink,
@@ -186,6 +331,7 @@ function FactTile({
   isDark,
   broadcastChannels,
   channelLinks,
+  watchWindowOpen,
   checkingChannel,
   onPressChannel,
 }: {
@@ -197,6 +343,7 @@ function FactTile({
   isDark: boolean;
   broadcastChannels?: string[];
   channelLinks?: Record<string, BroadcastChannelCheck>;
+  watchWindowOpen?: boolean;
   checkingChannel?: string | null;
   onPressChannel?: (channelName: string) => void;
 }) {
@@ -215,7 +362,7 @@ function FactTile({
           <View style={styles.channelList}>
             {broadcastChannels.map((channelName) => {
               const entry = channelLinks?.[channelName];
-              const isClickable = Boolean(entry?.hasLink);
+              const isClickable = Boolean(watchWindowOpen && entry?.hasLink);
               const isBusy = checkingChannel === channelName;
 
               if (!isClickable) {
@@ -231,41 +378,14 @@ function FactTile({
               }
 
               return (
-                <Pressable
+                <PulsingChannelButton
                   key={channelName}
+                  channelName={channelName}
+                  accent={accent}
+                  isDark={isDark}
+                  isBusy={isBusy}
                   onPress={() => onPressChannel?.(channelName)}
-                  disabled={isBusy}
-                  accessibilityRole="button"
-                  accessibilityLabel={channelName}
-                  style={({ pressed }) => [
-                    styles.channelButton,
-                    {
-                      backgroundColor: isDark
-                        ? 'rgba(168,85,247,0.18)'
-                        : 'rgba(106,43,217,0.09)',
-                      borderColor: isDark
-                        ? 'rgba(192,132,252,0.45)'
-                        : 'rgba(106,43,217,0.32)',
-                      opacity: pressed || isBusy ? 0.7 : 1,
-                    },
-                  ]}
-                >
-                  {isBusy ? (
-                    <ActivityIndicator size="small" color={accent} />
-                  ) : (
-                    <MaterialCommunityIcons
-                      name="open-in-new"
-                      size={13}
-                      color={accent}
-                    />
-                  )}
-                  <Text
-                    style={[styles.channelButtonText, { color: accent }]}
-                    numberOfLines={2}
-                  >
-                    {channelName}
-                  </Text>
-                </Pressable>
+                />
               );
             })}
           </View>
@@ -287,6 +407,10 @@ function FactTile({
 export function MatchKickoffHighlights({
   info,
   kickoffTime,
+  kickoffTimestampMs = null,
+  matchStatusShort = null,
+  isMatchLive = false,
+  isMatchFinished = false,
   rtl,
   autoUpdateTitle,
   autoUpdateHint,
@@ -384,9 +508,36 @@ export function MatchKickoffHighlights({
   const broadcastKey = broadcastChannels.join('||');
   const [channelLinks, setChannelLinks] = useState<Record<string, BroadcastChannelCheck>>({});
   const [checkingChannel, setCheckingChannel] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const wasLiveRef = useRef(isMatchLive);
+  const observedFinishedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!broadcastChannels.length) {
+    if (isMatchLive) {
+      wasLiveRef.current = true;
+      observedFinishedAtRef.current = null;
+    } else if (isMatchFinished && wasLiveRef.current && observedFinishedAtRef.current == null) {
+      observedFinishedAtRef.current = Date.now();
+    }
+  }, [isMatchLive, isMatchFinished]);
+
+  useEffect(() => {
+    if (!broadcastChannels.length) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, [broadcastKey]);
+
+  const watchWindowOpen = isBroadcastWatchWindowOpen({
+    kickoffTimestampMs,
+    statusShort: matchStatusShort,
+    isLive: isMatchLive,
+    isFinished: isMatchFinished,
+    observedFinishedAtMs: observedFinishedAtRef.current,
+    nowMs,
+  });
+
+  useEffect(() => {
+    if (!broadcastChannels.length || !watchWindowOpen) {
       setChannelLinks({});
       return;
     }
@@ -403,15 +554,31 @@ export function MatchKickoffHighlights({
 
     refresh();
     const sub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') refresh();
+      if (nextState === 'active') {
+        setNowMs(Date.now());
+        refresh();
+      }
     });
     return () => {
       cancelled = true;
       sub.remove();
     };
-  }, [broadcastKey]);
+  }, [broadcastKey, watchWindowOpen]);
 
   const handlePressChannel = useCallback(async (channelName: string) => {
+    if (
+      !isBroadcastWatchWindowOpen({
+        kickoffTimestampMs,
+        statusShort: matchStatusShort,
+        isLive: isMatchLive,
+        isFinished: isMatchFinished,
+        observedFinishedAtMs: observedFinishedAtRef.current,
+        nowMs: Date.now(),
+      })
+    ) {
+      setNowMs(Date.now());
+      return;
+    }
     setCheckingChannel(channelName);
     try {
       const fresh = await checkSingleBroadcastChannel(channelName);
@@ -424,7 +591,7 @@ export function MatchKickoffHighlights({
     } finally {
       setCheckingChannel((curr) => (curr === channelName ? null : curr));
     }
-  }, []);
+  }, [kickoffTimestampMs, matchStatusShort, isMatchLive, isMatchFinished]);
 
   return (
     <View style={styles.wrap}>
@@ -531,6 +698,7 @@ export function MatchKickoffHighlights({
                   isDark={isDark}
                   broadcastChannels={item.key === 'broadcast' ? broadcastChannels : undefined}
                   channelLinks={item.key === 'broadcast' ? channelLinks : undefined}
+                  watchWindowOpen={item.key === 'broadcast' ? watchWindowOpen : undefined}
                   checkingChannel={item.key === 'broadcast' ? checkingChannel : undefined}
                   onPressChannel={item.key === 'broadcast' ? handlePressChannel : undefined}
                 />
@@ -752,15 +920,47 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   channelButton: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 5,
+    gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
+    paddingVertical: 6,
+    borderRadius: 11,
     borderWidth: 1,
     maxWidth: '100%',
+  },
+  channelButtonGlow: {
+    shadowColor: '#8B5CF6',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  channelShimmerTrack: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: 68,
+  },
+  liveBeaconWrap: {
+    width: 10,
+    height: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveBeaconRing: {
+    position: 'absolute',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  liveBeaconDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   channelButtonText: {
     fontSize: 13,
