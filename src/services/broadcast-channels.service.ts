@@ -57,6 +57,18 @@ export function normalizeChannelName(name: string): string {
   return name.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+/**
+ * Canonical fallback key so minor feed/dashboard naming differences
+ * (e.g. "beIN Sport 1 HD" vs "beIN SPORTS 1") still match when only one is linked.
+ */
+function canonicalChannelKey(name: string): string {
+  return normalizeChannelName(name)
+    .replace(/\bsports\b/g, 'sport')
+    .replace(/\b(hd|fhd|uhd|sd)\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function cleanChannelDisplayName(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
 }
@@ -258,7 +270,7 @@ export async function checkBroadcastChannels(
 
   const rows = await prisma.broadcastChannelLink.findMany({
     where: {
-      normalizedName: { in: Array.from(uniqueNormalized) },
+      url: { not: null },
     },
     select: {
       id: true,
@@ -267,14 +279,21 @@ export async function checkBroadcastChannels(
     },
   });
 
-  const byNorm = new Map<string, { id: string; url: string | null }>();
+  const byNorm = new Map<string, { id: string; url: string }>();
+  const byCanonical = new Map<string, { id: string; url: string }>();
   for (const row of rows) {
-    byNorm.set(row.normalizedName, { id: row.id, url: row.url });
+    const trimmedUrl = (row.url ?? '').trim();
+    if (!/^https?:\/\//i.test(trimmedUrl)) continue;
+    byNorm.set(row.normalizedName, { id: row.id, url: trimmedUrl });
+    const canon = canonicalChannelKey(row.normalizedName);
+    if (canon && !byCanonical.has(canon)) {
+      byCanonical.set(canon, { id: row.id, url: trimmedUrl });
+    }
   }
 
   for (const { original, normalized } of normalizedPairs) {
-    const match = byNorm.get(normalized);
-    const hasLink = Boolean(match?.url && /^https?:\/\//i.test(match.url.trim()));
+    const match = byNorm.get(normalized) ?? byCanonical.get(canonicalChannelKey(normalized));
+    const hasLink = Boolean(match);
     result[original] = {
       hasLink,
       channelId: hasLink && match ? match.id : null,

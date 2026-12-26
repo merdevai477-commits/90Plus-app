@@ -8,13 +8,10 @@ export type BroadcastChannelCheck = {
 };
 
 function getSiteOrigin(): string {
-  const apiUrl = getApiUrl();
-  try {
-    const parsed = new URL(apiUrl);
-    return `${parsed.protocol}//${parsed.host}`;
-  } catch {
-    return apiUrl.replace(/\/api\/?$/i, '') || 'https://90plus.pro';
-  }
+  const apiUrl = (getApiUrl() || 'https://90plus.pro/api').trim();
+  const match = apiUrl.match(/^(https?:\/\/[^/]+)/i);
+  if (match?.[1]) return match[1];
+  return apiUrl.replace(/\/api\/?$/i, '').replace(/\/+$/, '') || 'https://90plus.pro';
 }
 
 function resolveRedirectUrl(redirectPath?: string | null): string | null {
@@ -33,8 +30,8 @@ export async function checkBroadcastChannels(
   ).slice(0, 20);
   if (!cleaned.length) return {};
 
-  const apiUrl = getApiUrl();
-  const qs = new URLSearchParams({ names: cleaned.join('||') }).toString();
+  const apiUrl = getApiUrl().replace(/\/+$/, '');
+  const qs = `names=${encodeURIComponent(cleaned.join('||'))}`;
   const response = await fetch(`${apiUrl}/app/broadcast-channels/check?${qs}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -47,7 +44,11 @@ export async function checkBroadcastChannels(
 
   const result: Record<string, BroadcastChannelCheck> = {};
   for (const [name, entry] of Object.entries(rawChannels)) {
-    const item = entry as { hasLink?: boolean; channelId?: string | null; redirectPath?: string | null };
+    const item = entry as {
+      hasLink?: boolean;
+      channelId?: string | null;
+      redirectPath?: string | null;
+    };
     const hasLink = Boolean(item?.hasLink && item?.redirectPath);
     result[name] = {
       hasLink,

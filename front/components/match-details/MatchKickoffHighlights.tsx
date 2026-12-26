@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Linking,
   View,
   StyleSheet,
@@ -390,15 +391,23 @@ export function MatchKickoffHighlights({
       return;
     }
     let cancelled = false;
-    void checkBroadcastChannels(broadcastChannels)
-      .then((res) => {
-        if (!cancelled) setChannelLinks(res);
-      })
-      .catch(() => {
-        if (!cancelled) setChannelLinks({});
-      });
+    const refresh = () => {
+      void checkBroadcastChannels(broadcastChannels)
+        .then((res) => {
+          if (!cancelled) setChannelLinks(res);
+        })
+        .catch(() => {
+          if (!cancelled) setChannelLinks({});
+        });
+    };
+
+    refresh();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') refresh();
+    });
     return () => {
       cancelled = true;
+      sub.remove();
     };
   }, [broadcastKey]);
 
