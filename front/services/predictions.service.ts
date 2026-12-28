@@ -89,8 +89,8 @@ export interface Prediction {
   createdAt: string;
 }
 
-export type KingMode = 'winner' | 'exact';
-export type KingPeriod = 'week' | 'all';
+export type KingMode = 'winner' | 'exact' | 'all';
+export type KingPeriod = 'day' | 'week' | 'all';
 
 export interface KingLeaderboardEntry {
   rank: number;
@@ -249,6 +249,7 @@ export const PredictionsService = {
       leagueName?: string;
       predictedHomeScore?: number;
       predictedAwayScore?: number;
+      replaceOtherMode?: boolean;
     }
   ): Promise<{ prediction: Prediction; remaining?: number; updated?: boolean }> => {
     try {

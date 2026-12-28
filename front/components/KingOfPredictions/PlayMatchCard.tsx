@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -112,9 +113,9 @@ export function PlayMatchCard({
   const borderColor = errorBorder
     ? theme.errorBorder
     : theme.isDark
-      ? theme.cardBorder
-      : '#E5E0F5';
-  const borderWidth = errorBorder ? 1 : theme.isDark ? (theme.cardBorder === 'transparent' ? 0 : 1) : 1;
+      ? 'rgba(139,92,246,0.34)'
+      : '#D8CBFA';
+  const borderWidth = 1.5;
 
   const timeLine = useMemo(() => {
     if (phase === 'postponed') {
@@ -168,12 +169,20 @@ export function PlayMatchCard({
           backgroundColor: theme.card,
           borderColor,
           borderWidth,
-          shadowColor: theme.cardShadow,
+          shadowColor: theme.isDark ? '#5A129E' : '#4B1FA3',
+          shadowOpacity: theme.isDark ? 0.28 : 0.12,
           opacity: pressed && !locked ? 0.92 : 1,
         },
       ]}
     >
-      <View style={styles.header}>
+      <View
+        style={[
+          styles.header,
+          {
+            borderBottomColor: theme.isDark ? 'rgba(255,255,255,0.08)' : '#EFEAFB',
+          },
+        ]}
+      >
         <View style={[styles.badge, { backgroundColor: status.bg }]}>
           <Text style={[styles.badgeText, { color: status.text, fontFamily: fonts.semi }]} numberOfLines={1}>
             {status.label}
@@ -195,7 +204,7 @@ export function PlayMatchCard({
 
       {settled ? (
         <View style={styles.settledRow}>
-          <TeamBlock logo={match.awayTeam.logo} name={null} size={54} />
+          <TeamBlock logo={match.awayTeam.logo} name={awayName} size={48} nameColor={theme.ink} font={fonts.semi} />
           <View style={styles.settledMid}>
             {phase === 'postponed' ? (
               <Text style={[styles.scoreBig, { color: theme.badgeWaitText, fontFamily: fonts.semi }]}>{copy.postponed}</Text>
@@ -213,74 +222,97 @@ export function PlayMatchCard({
               <Ionicons name={pickBadgeLook(phase, theme).icon} size={10} color={pickBadgeLook(phase, theme).text} />
             </View>
           </View>
-          <TeamBlock logo={match.homeTeam.logo} name={null} size={54} />
+          <TeamBlock logo={match.homeTeam.logo} name={homeName} size={48} nameColor={theme.ink} font={fonts.semi} />
         </View>
       ) : (
         <>
           <View style={styles.teamsRow}>
             <TeamBlock
               logo={match.awayTeam.logo}
-              name={!isGame ? awayName : null}
-              size={44}
+              name={awayName}
+              size={48}
               nameColor={theme.ink}
               font={fonts.semi}
             />
             <Text style={[styles.vs, { color: theme.vs, fontFamily: fonts.semi }]}>{copy.vs}</Text>
             <TeamBlock
               logo={match.homeTeam.logo}
-              name={!isGame ? homeName : null}
-              size={44}
+              name={homeName}
+              size={48}
               nameColor={theme.ink}
               font={fonts.semi}
             />
           </View>
 
-          {isGame ? (
-            <View style={styles.choices}>
-              <Choice
-                label={copy.winOf.replace('{team}', awayName)}
-                selected={winnerSide === 'away'}
-                theme={theme}
-                font={fonts.semi}
-              />
-              <Choice
-                label={copy.draw}
-                selected={winnerSide === 'draw'}
-                theme={theme}
-                font={fonts.semi}
-                showX
-              />
-              <Choice
-                label={copy.winOf.replace('{team}', homeName)}
-                selected={winnerSide === 'home'}
-                theme={theme}
-                font={fonts.semi}
-              />
-            </View>
-          ) : (
-            <View style={styles.scoreBlock}>
-              <View style={styles.scoreRow}>
-                <ScoreBox
-                  value={awayScore}
+          {phase === 'predicted' ? (
+            !isGame ? (
+              <View style={styles.scoreBlock}>
+                <View style={styles.scoreRow}>
+                  <ScoreBox
+                    value={awayScore}
+                    theme={theme}
+                    font={fonts.bold}
+                    filled={winnerSide === 'away' || winnerSide === 'draw'}
+                  />
+                  <Text style={[styles.colon, { color: theme.primary, fontFamily: fonts.semi }]}>{copy.vs}</Text>
+                  <ScoreBox
+                    value={homeScore}
+                    theme={theme}
+                    font={fonts.bold}
+                    filled={winnerSide === 'home' || winnerSide === 'draw'}
+                  />
+                </View>
+                {resultCaption ? (
+                  <Text style={[styles.scoreCaption, { color: theme.scoreCaption, fontFamily: fonts.medium }]}>
+                    {resultCaption}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <View style={styles.choices}>
+                <Choice
+                  label={copy.winOf.replace('{team}', awayName)}
+                  selected={winnerSide === 'away'}
                   theme={theme}
-                  font={fonts.bold}
-                  filled={winnerSide === 'away' || winnerSide === 'draw'}
+                  font={fonts.semi}
                 />
-                <Text style={[styles.colon, { color: theme.muted, fontFamily: fonts.semi }]}>:</Text>
-                <ScoreBox
-                  value={homeScore}
+                <Choice
+                  label={copy.draw}
+                  selected={winnerSide === 'draw'}
                   theme={theme}
-                  font={fonts.bold}
-                  filled={winnerSide === 'home' || winnerSide === 'draw'}
+                  font={fonts.semi}
+                  showX
+                />
+                <Choice
+                  label={copy.winOf.replace('{team}', homeName)}
+                  selected={winnerSide === 'home'}
+                  theme={theme}
+                  font={fonts.semi}
                 />
               </View>
-              {resultCaption ? (
-                <Text style={[styles.scoreCaption, { color: theme.scoreCaption, fontFamily: fonts.medium }]}>
-                  {resultCaption}
-                </Text>
-              ) : null}
+            )
+          ) : !locked ? (
+            <View style={styles.ctaRow}>
+              <Pressable
+                onPress={onPress}
+                style={({ pressed }) => [styles.ctaWrap, pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] }]}
+                accessibilityRole="button"
+                accessibilityLabel={copy.predictNow}
+              >
+                <LinearGradient
+                  colors={theme.isDark ? ['#7C3AED', '#4C1D95'] : ['#7A42E8', '#5321B8']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.ctaBtn}
+                >
+                  <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                  <Text style={[styles.ctaText, { fontFamily: fonts.semi }]} numberOfLines={1}>
+                    {copy.predictNow}
+                  </Text>
+                </LinearGradient>
+              </Pressable>
             </View>
-          )}
+          ) : null}
         </>
       )}
     </Pressable>
@@ -397,20 +429,21 @@ function ScoreBox({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 17,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 12,
-    shadowOpacity: 0.18,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 14,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
     direction: 'ltr',
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingBottom: 10,
+    borderBottomWidth: 1,
   },
   badge: {
     height: 19,
@@ -478,4 +511,29 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   pickChipText: { fontSize: 10 },
+  ctaRow: {
+    marginTop: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ctaWrap: {
+    borderRadius: 22,
+    overflow: 'hidden',
+    shadowColor: '#5B21B6',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
+  },
+  ctaBtn: {
+    height: 40,
+    minWidth: 168,
+    paddingHorizontal: 26,
+    borderRadius: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  ctaText: { color: '#FFFFFF', fontSize: 14 },
 });

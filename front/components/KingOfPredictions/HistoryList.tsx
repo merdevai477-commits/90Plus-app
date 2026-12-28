@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 
+import { useResolvedAppScheme } from '../../hooks/useResolvedAppScheme';
 import {
   PredictionsService,
   type KingHistoryItem,
@@ -25,16 +26,18 @@ import { getTeamDisplayName } from '../../utils/i18nHelpers';
 import { GlassSurface, type GlassTone } from './GlassSurface';
 import { KingEmptyState } from './KingBoardList';
 import { isExactPick, kingPickKey, localHistoryItems, useKingPicksStore } from './kingPicksStore';
+import { getKingPlayTheme } from './playTheme';
 import { KING_PURPLE, toApiMode, type KingRouteMode } from './shared';
 
 const SIDE = 22;
-const CARD_BG = ['#0C051A', '#07040D'] as const;
-const VS_COLOR = '#A855F7';
+const DARK_CARD_BG = ['#15092B', '#090414'] as const;
+const LIGHT_CARD_BG = ['#FFFFFF', '#FAF8FF'] as const;
+const VS_COLOR = '#7C3AED';
 const FILTERS: KingHistoryStatus[] = ['all', 'correct', 'wrong', 'pending'];
 
 type Verdict = 'correct' | 'wrong' | 'pending' | 'void';
 
-const VERDICT_LOOK: Record<
+const VERDICT_DARK: Record<
   Verdict,
   { tone: GlassTone; icon: React.ComponentProps<typeof Ionicons>['name']; text: string }
 > = {
@@ -42,6 +45,16 @@ const VERDICT_LOOK: Record<
   correct: { tone: 'green', icon: 'checkmark-circle', text: '#DCFCE7' },
   wrong: { tone: 'red', icon: 'close-circle', text: '#FEE2E2' },
   void: { tone: 'muted', icon: 'ban', text: '#D4D4D8' },
+};
+
+const VERDICT_LIGHT: Record<
+  Verdict,
+  { bg: string; border: string; icon: React.ComponentProps<typeof Ionicons>['name']; text: string }
+> = {
+  pending: { bg: '#FEF3C7', border: '#FDE68A', icon: 'time', text: '#B45309' },
+  correct: { bg: '#DCFCE7', border: '#BBF7D0', icon: 'checkmark-circle', text: '#15803D' },
+  wrong: { bg: '#FEE2E2', border: '#FECACA', icon: 'close-circle', text: '#B91C1C' },
+  void: { bg: '#F3F4F6', border: '#E5E7EB', icon: 'ban', text: '#6B7280' },
 };
 
 function verdictOf(item: KingHistoryItem): Verdict {
@@ -81,6 +94,8 @@ export function KingHistoryList({
   const fontBold = useAppFont(700);
   const fontSemi = useAppFont(600);
   const fontMedium = useAppFont(500);
+  const { isDark } = useResolvedAppScheme();
+  const theme = useMemo(() => getKingPlayTheme(isDark), [isDark]);
 
   const [status, setStatus] = useState<KingHistoryStatus>('all');
   const [items, setItems] = useState<KingHistoryItem[]>([]);
@@ -102,12 +117,12 @@ export function KingHistoryList({
       if (!hasToken) return null;
       return PredictionsService.getKingHistory(
         getTokenRef.current,
-        toApiMode(mode),
+        'all',
         status,
         nextPage,
       );
     },
-    [mode, status],
+    [status],
   );
 
   const reload = useCallback(async (silent = false) => {
@@ -167,24 +182,21 @@ export function KingHistoryList({
   // used to wipe history cards when the user had fiddled with Game and Results.
   const localPicks = useKingPicksStore((state) => state.local);
   const { shown, shownCounts } = useMemo(() => {
-    const apiMode = toApiMode(mode);
-    const pending = status === 'correct' || status === 'wrong' ? [] : localHistoryItems(localPicks, apiMode);
+    const pending = status === 'correct' || status === 'wrong'
+      ? []
+      : [...localHistoryItems(localPicks, 'exact'), ...localHistoryItems(localPicks, 'winner')];
     if (Object.keys(localPicks).length === 0) return { shown: items, shownCounts: counts };
     const byMatch = new Map(pending.map((row) => [row.apiMatchId, row]));
     const merged = items.flatMap((item) => {
-      const local = localPicks[kingPickKey(apiMode, item.apiMatchId)];
-      if (!local) return [item];
-      if (isExactPick(local) !== (mode === 'results')) return [item];
       const row = byMatch.get(item.apiMatchId);
+      if (!row) return [item];
       byMatch.delete(item.apiMatchId);
-      return row
-        ? [{
-            ...item,
-            predictionType: row.predictionType,
-            predictedHomeScore: row.predictedHomeScore,
-            predictedAwayScore: row.predictedAwayScore,
-          }]
-        : [item];
+      return [{
+        ...item,
+        predictionType: row.predictionType,
+        predictedHomeScore: row.predictedHomeScore,
+        predictedAwayScore: row.predictedAwayScore,
+      }];
     });
     const added = [...byMatch.values()];
     return {
@@ -245,7 +257,7 @@ export function KingHistoryList({
   };
 
   const pickLabel = (item: KingHistoryItem): string => {
-    if (mode === 'results' && item.predictedHomeScore != null && item.predictedAwayScore != null) {
+    if (item.predictedHomeScore != null && item.predictedAwayScore != null) {
       return `${item.predictedAwayScore} - ${item.predictedHomeScore}`;
     }
     if (item.predictionType === 'home') return item.homeTeam ? teamName(item.homeTeam) : copy.homeWin;
@@ -255,18 +267,34 @@ export function KingHistoryList({
 
   const renderItem = ({ item }: { item: KingHistoryItem }) => {
     const verdict = verdictOf(item);
-    const look = VERDICT_LOOK[verdict];
+    const darkLook = VERDICT_DARK[verdict];
+    const lightLook = VERDICT_LIGHT[verdict];
     const hasScore = item.finalHomeScore != null && item.finalAwayScore != null;
     return (
-      <LinearGradient colors={CARD_BG} style={styles.card}>
-        <HistoryTeam name={item.awayTeam ? teamName(item.awayTeam) : ''} logo={item.awayTeamLogo} font={fontBold} />
+      <LinearGradient
+        colors={isDark ? DARK_CARD_BG : LIGHT_CARD_BG}
+        style={[
+          styles.card,
+          {
+            borderColor: isDark ? 'rgba(139,92,246,0.45)' : '#D8CBFA',
+            shadowColor: isDark ? '#5A129E' : '#4B1FA3',
+            shadowOpacity: isDark ? 0.24 : 0.1,
+          },
+        ]}
+      >
+        <HistoryTeam
+          name={item.awayTeam ? teamName(item.awayTeam) : ''}
+          logo={item.awayTeamLogo}
+          font={fontBold}
+          color={theme.ink}
+        />
         <View style={styles.cardMid}>
           {verdict === 'void' ? (
             <Text maxFontSizeMultiplier={1.15} style={[styles.vsColor, styles.vs, { fontFamily: fontSemi }]}>
               {copy.resultVoid}
             </Text>
           ) : hasScore ? (
-            <Text maxFontSizeMultiplier={1.15} style={[styles.score, { fontFamily: fontBold }]}>
+            <Text maxFontSizeMultiplier={1.15} style={[styles.score, { color: theme.ink, fontFamily: fontBold }]}>
               {`${item.finalAwayScore} - ${item.finalHomeScore}`}
             </Text>
           ) : (
@@ -274,21 +302,52 @@ export function KingHistoryList({
               {copy.vs}
             </Text>
           )}
-          <Text maxFontSizeMultiplier={1.15} style={[styles.date, { fontFamily: fontMedium }]}>{shortDate(item.matchDate)}</Text>
-          <Text maxFontSizeMultiplier={1.15} style={[styles.pickCaption, { fontFamily: fontMedium }]}>{copy.yourPick}</Text>
-          <GlassSurface radius={12} tone={look.tone} style={styles.badge}>
-            <Ionicons name={look.icon} size={13} color={look.text} />
-            <Text maxFontSizeMultiplier={1.15}
-              style={[styles.badgeText, { color: look.text, fontFamily: fontBold }]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.6}
+          <Text maxFontSizeMultiplier={1.15} style={[styles.date, { color: theme.muted, fontFamily: fontMedium }]}>
+            {shortDate(item.matchDate)}
+          </Text>
+          <Text maxFontSizeMultiplier={1.15} style={[styles.pickCaption, { color: theme.muted, fontFamily: fontMedium }]}>
+            {copy.yourPick}
+          </Text>
+          {isDark ? (
+            <GlassSurface radius={12} tone={darkLook.tone} style={styles.badge}>
+              <Ionicons name={darkLook.icon} size={13} color={darkLook.text} />
+              <Text
+                maxFontSizeMultiplier={1.15}
+                style={[styles.badgeText, { color: darkLook.text, fontFamily: fontBold }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+              >
+                {pickLabel(item)}
+              </Text>
+            </GlassSurface>
+          ) : (
+            <View
+              style={[
+                styles.badge,
+                styles.lightBadge,
+                { backgroundColor: lightLook.bg, borderColor: lightLook.border },
+              ]}
             >
-              {pickLabel(item)}
-            </Text>
-          </GlassSurface>
+              <Ionicons name={lightLook.icon} size={13} color={lightLook.text} />
+              <Text
+                maxFontSizeMultiplier={1.15}
+                style={[styles.badgeText, { color: lightLook.text, fontFamily: fontBold }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+              >
+                {pickLabel(item)}
+              </Text>
+            </View>
+          )}
         </View>
-        <HistoryTeam name={item.homeTeam ? teamName(item.homeTeam) : ''} logo={item.homeTeamLogo} font={fontBold} />
+        <HistoryTeam
+          name={item.homeTeam ? teamName(item.homeTeam) : ''}
+          logo={item.homeTeamLogo}
+          font={fontBold}
+          color={theme.ink}
+        />
       </LinearGradient>
     );
   };
@@ -346,8 +405,23 @@ export function KingHistoryList({
                   </Text>
                 </LinearGradient>
               ) : (
-                <View style={[styles.chip, styles.chipIdle]}>
-                  <Text maxFontSizeMultiplier={1.15} style={[styles.chipText, { fontFamily: fontMedium }]}>
+                <View
+                  style={[
+                    styles.chip,
+                    {
+                      borderWidth: 1,
+                      borderColor: isDark ? 'rgba(139,92,246,0.35)' : '#DFD3FA',
+                      backgroundColor: isDark ? 'rgba(22,8,46,0.6)' : '#F5F1FF',
+                    },
+                  ]}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.15}
+                    style={[
+                      styles.chipText,
+                      { color: isDark ? '#B9B2CF' : '#4A3F6B', fontFamily: fontMedium },
+                    ]}
+                  >
                     {filterLabel[key]}
                     {count != null ? ` ${count}` : ''}
                   </Text>
@@ -378,13 +452,23 @@ export function KingHistoryList({
   );
 }
 
-function HistoryTeam({ name, logo, font }: { name: string; logo: string | null; font: string }) {
+function HistoryTeam({
+  name,
+  logo,
+  font,
+  color,
+}: {
+  name: string;
+  logo: string | null;
+  font: string;
+  color: string;
+}) {
   const single = !/\s/.test(name.trim());
   return (
     <View style={styles.team}>
       {logo ? <Image source={{ uri: logo }} style={styles.logo} contentFit="contain" /> : <View style={styles.logo} />}
       <Text maxFontSizeMultiplier={1.15}
-        style={[styles.teamName, { fontFamily: font }]}
+        style={[styles.teamName, { color, fontFamily: font }]}
         numberOfLines={single ? 1 : 2}
         adjustsFontSizeToFit
         minimumFontScale={0.7}
@@ -418,15 +502,21 @@ const styles = StyleSheet.create({
   footer: { marginVertical: 16 },
   card: {
     minHeight: 132,
-    borderRadius: 25,
-    borderWidth: 1,
-    borderColor: '#6D33F2',
+    borderRadius: 22,
+    borderWidth: 1.5,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  lightBadge: {
+    borderRadius: 12,
+    borderWidth: 1,
   },
   team: { flex: 1, minWidth: 0, alignItems: 'center', gap: 9 },
   logo: { width: 43, height: 43 },

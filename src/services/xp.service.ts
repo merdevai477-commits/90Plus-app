@@ -15,12 +15,13 @@ import { NotificationType } from './notification.service';
 // ─── XP Values Map ──────────────────────────────────────────────────────────
 
 /**
- * King of the Game / King of Results: a correct prediction is worth ONE point
- * in both modes — calling a home win, an away win, a draw or the exact
- * scoreline all pay the same. A wrong prediction pays nothing.
+ * Unified King of Predictions:
+ * - Correct winner pick (home / draw / away) = 1 point.
+ * - Correct exact scoreline = 3 points.
+ * A wrong prediction pays nothing.
  */
 const PREDICTION_XP_WINNER = 1;
-const PREDICTION_XP_EXACT = 1;
+const PREDICTION_XP_EXACT = 3;
 
 export const XP_VALUES: Record<XpActionType, number> = {
   PROFILE_AVATAR: 50,

@@ -12,8 +12,7 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import {
-  isExactPredictionCorrect,
-  isWinnerPredictionCorrect,
+  judgePrediction,
   resolveSettlementInput,
   extractPenaltyFromFullData,
 } from '../src/services/prediction-settlement-gate';
@@ -76,15 +75,14 @@ function computeCorrect(row: {
   if (!gated.ok) {
     return { correct: null, reason: gated.reason, status: row.status };
   }
-  const hasExact = row.predictedHomeScore != null && row.predictedAwayScore != null;
-  const correct = hasExact
-    ? isExactPredictionCorrect(
-        row.predictedHomeScore!,
-        row.predictedAwayScore!,
-        gated.exactHomeScore,
-        gated.exactAwayScore,
-      )
-    : isWinnerPredictionCorrect(row.predictionType, gated.winner, gated.status);
+  const correct = judgePrediction(
+    {
+      predictionType: row.predictionType,
+      predictedHomeScore: row.predictedHomeScore,
+      predictedAwayScore: row.predictedAwayScore,
+    },
+    gated,
+  );
   return { correct, status: gated.status, winner: gated.winner };
 }
 

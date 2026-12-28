@@ -52,7 +52,7 @@ export function KingLeaderboardScreen({ mode: modeParam }: { mode: string | stri
   const { isDark } = useResolvedAppScheme();
   const theme = useMemo(() => getKingPlayTheme(isDark), [isDark]);
 
-  const [period, setPeriod] = useState<KingPeriod>('week');
+  const [period, setPeriod] = useState<KingPeriod>('day');
   const results = useKingPicksStore((state) => state.results);
   const [board, setBoard] = useState<KingLeaderboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -66,11 +66,11 @@ export function KingLeaderboardScreen({ mode: modeParam }: { mode: string | stri
     }
     const data = await PredictionsService.getKingLeaderboard(
       getTokenRef.current,
-      toApiMode(mode),
+      'all',
       period,
     ).catch(() => null);
     setBoard(data);
-  }, [mode, period, results]);
+  }, [period, results]);
 
   useFocusEffect(
     useCallback(() => {
@@ -149,7 +149,7 @@ export function KingLeaderboardScreen({ mode: modeParam }: { mode: string | stri
 
           <View style={[styles.infoBox, { backgroundColor: theme.infoBg }]}>
             <Text style={[styles.infoText, { color: theme.infoText, fontFamily: fontSemi }]}>
-              {period === 'week' ? copy.boardInfoWeek : copy.boardInfoAll}
+              {period === 'day' ? copy.boardInfoWeek : copy.boardInfoAll}
             </Text>
             <Ionicons name="information-circle-outline" size={20} color={theme.infoIcon} />
           </View>
@@ -157,10 +157,10 @@ export function KingLeaderboardScreen({ mode: modeParam }: { mode: string | stri
           <View style={styles.periodRow}>
             <PeriodChip
               label={copy.thisWeek}
-              active={period === 'week'}
+              active={period === 'day'}
               theme={theme}
               font={fontSemi}
-              onPress={() => setPeriod('week')}
+              onPress={() => setPeriod('day')}
             />
             <PeriodChip
               label={copy.allTime}
@@ -172,7 +172,7 @@ export function KingLeaderboardScreen({ mode: modeParam }: { mode: string | stri
           </View>
 
           <Text style={[styles.sectionTitle, { color: theme.ink, fontFamily: fontBold }]}>
-            {period === 'week' ? copy.podiumWeekTitle : copy.podiumAllTitle}
+            {period === 'day' ? copy.podiumWeekTitle : copy.podiumAllTitle}
           </Text>
           <KingPodium top={top3} theme={theme} pointsLabel={copy.pointUnit} />
 

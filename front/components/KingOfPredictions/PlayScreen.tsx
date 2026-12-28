@@ -92,8 +92,6 @@ export function KingPlayScreen({
   tab?: string | string[];
 }) {
   const mode = parseKingMode(Array.isArray(modeParam) ? modeParam[0] : modeParam);
-  const isGame = mode === 'game';
-  const apiMode: KingApiMode = isGame ? 'winner' : 'exact';
   const dateKey = (Array.isArray(date) ? date[0] : date) || '';
   const [todayKey, setTodayKey] = useState(() => cairoTodayKey());
   const dayPassed = dateKey !== '' && dateKey < todayKey;
@@ -137,6 +135,7 @@ export function KingPlayScreen({
   const [error, setError] = useState(false);
   const [toast, setToast] = useState<KingToastState | null>(null);
   const [sheetMatch, setSheetMatch] = useState<Match | null>(null);
+  const [sheetMode, setSheetMode] = useState<KingApiMode>('exact');
   const [sheetPick, setSheetPick] = useState<CardPick | null>(null);
   const [homeText, setHomeText] = useState('');
   const [awayText, setAwayText] = useState('');
@@ -167,10 +166,14 @@ export function KingPlayScreen({
     const hasToken = !!(await getTokenRef.current().catch(() => null));
     if (gen !== loadGenRef.current || !hasToken) return;
     const ids = dayMatches.map((match) => match.id);
-    const picks = await PredictionsService.getPredictionsForMatches(getTokenRef.current, ids, apiMode).catch(() => null);
+    const [winnerPicks, exactPicks] = await Promise.all([
+      PredictionsService.getPredictionsForMatches(getTokenRef.current, ids, 'winner').catch(() => null),
+      PredictionsService.getPredictionsForMatches(getTokenRef.current, ids, 'exact').catch(() => null),
+    ]);
     if (gen !== loadGenRef.current) return;
-    if (picks) useKingPicksStore.getState().hydrate(picks, ids, apiMode);
-  }, [apiMode, dateKey]);
+    if (winnerPicks) useKingPicksStore.getState().hydrate(winnerPicks, ids, 'winner');
+    if (exactPicks) useKingPicksStore.getState().hydrate(exactPicks, ids, 'exact');
+  }, [dateKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -222,14 +225,26 @@ export function KingPlayScreen({
     showError(copy.loadError);
   }, [copy, showError]);
 
-  const pickFor = useCallback(
-    (matchId: string | number) => saved[kingPickKey(apiMode, matchId)],
-    [apiMode, saved],
+  const pickEntryFor = useCallback(
+    (matchId: string | number): { mode: KingApiMode; pick: KingPick } | null => {
+      const exact = saved[kingPickKey('exact', matchId)];
+      if (exact && exact.home != null && exact.away != null) {
+        return { mode: 'exact', pick: exact };
+      }
+      const winner = saved[kingPickKey('winner', matchId)];
+      if (winner?.type) {
+        return { mode: 'winner', pick: winner };
+      }
+      return null;
+    },
+    [saved],
   );
 
   const openSheet = (match: Match) => {
     if (isPostponed(match) || started(match) || dayPassed) return;
-    const prev = pickFor(match.id);
+    const entry = pickEntryFor(match.id);
+    const prev = entry?.pick ?? null;
+    setSheetMode(entry?.mode ?? 'exact');
     setHomeText(prev?.home != null ? String(prev.home) : '');
     setAwayText(prev?.away != null ? String(prev.away) : '');
     setSheetPick(prev?.type ?? null);
@@ -241,16 +256,17 @@ export function KingPlayScreen({
   const confirmSheet = useCallback(() => {
     const match = sheetMatch;
     if (!match) return;
+    const isExactSheet = sheetMode === 'exact';
     const home = parseScore(homeText);
     const away = parseScore(awayText);
-    if (isGame ? sheetPick == null : home == null || away == null) return;
+    if (isExactSheet ? home == null || away == null : sheetPick == null) return;
     if (!isSignedIn) {
       showError(copy.signIn);
       return;
     }
-    const predictionType: CardPick = isGame
-      ? (sheetPick as CardPick)
-      : home! > away! ? 'home' : away! > home! ? 'away' : 'draw';
+    const predictionType: CardPick = isExactSheet
+      ? home! > away! ? 'home' : away! > home! ? 'away' : 'draw'
+      : (sheetPick as CardPick);
     const meta = {
       homeTeam: match.homeTeam.name,
       awayTeam: match.awayTeam.name,
@@ -261,11 +277,14 @@ export function KingPlayScreen({
     };
     const picks = useKingPicksStore.getState();
     const matchId = String(match.id);
+    const hadPrev = !!pickEntryFor(matchId);
+    const otherMode: KingApiMode = isExactSheet ? 'winner' : 'exact';
+    picks.dropMode(matchId, otherMode);
     const seq = picks.begin(
       matchId,
-      { type: predictionType, home: isGame ? null : home, away: isGame ? null : away, correct: null },
+      { type: predictionType, home: isExactSheet ? home : null, away: isExactSheet ? away : null, correct: null },
       meta,
-      apiMode,
+      sheetMode,
     );
 
     setSheetMatch(null);
@@ -277,8 +296,8 @@ export function KingPlayScreen({
           : copy.draw;
     setToast({
       variant: 'success',
-      title: pickFor(matchId) ? copy.updated : copy.saved,
-      pick: isGame ? pickName : `${away} - ${home}`,
+      title: hadPrev ? copy.updated : copy.saved,
+      pick: isExactSheet ? `${away} - ${home}` : pickName,
       caption: `${teamName(match.awayTeam)} ${copy.vs} ${teamName(match.homeTeam)}`,
     });
 
@@ -288,55 +307,49 @@ export function KingPlayScreen({
           apiMatchId: match.id,
           predictionType,
           ...meta,
-          predictedHomeScore: isGame ? undefined : home!,
-          predictedAwayScore: isGame ? undefined : away!,
+          predictedHomeScore: isExactSheet ? home! : undefined,
+          predictedAwayScore: isExactSheet ? away! : undefined,
+          replaceOtherMode: true,
         });
-        picks.confirm(matchId, seq, apiMode);
+        picks.confirm(matchId, seq, sheetMode);
       } catch (err) {
         if (isDefiniteRejection(err)) {
-          picks.revert(matchId, seq, apiMode);
+          picks.revert(matchId, seq, sheetMode);
           explain(err);
           return;
         }
-        const outcome = await settleUncertainSave(getTokenRef.current, matchId, seq, apiMode);
+        const outcome = await settleUncertainSave(getTokenRef.current, matchId, seq, sheetMode);
         if (outcome !== 'confirmed') explain(err);
       }
     })();
   }, [
-    apiMode,
     awayText,
     copy,
     explain,
     homeText,
-    isGame,
     isSignedIn,
-    pickFor,
+    pickEntryFor,
     sheetMatch,
+    sheetMode,
     sheetPick,
     showError,
     teamName,
   ]);
 
-  const sheetReady = isGame
-    ? sheetPick != null
-    : parseScore(homeText) != null && parseScore(awayText) != null;
+  const sheetReady = sheetMode === 'exact'
+    ? parseScore(homeText) != null && parseScore(awayText) != null
+    : sheetPick != null;
 
   const completedCount = useMemo(() => {
-    return matches.reduce((count, match) => {
-      const prev = pickFor(match.id);
-      if (!prev) return count;
-      if (isGame) return prev.type ? count + 1 : count;
-      return prev.home != null && prev.away != null ? count + 1 : count;
-    }, 0);
-  }, [isGame, matches, pickFor]);
+    return matches.reduce((count, match) => (pickEntryFor(match.id) ? count + 1 : count), 0);
+  }, [matches, pickEntryFor]);
 
   const phaseOf = useCallback(
     (match: Match): CardPhase => {
       if (isPostponed(match)) return 'postponed';
-      const prev = pickFor(match.id);
-      const hasPick = isGame
-        ? !!prev?.type
-        : prev?.home != null && prev?.away != null;
+      const entry = pickEntryFor(match.id);
+      const prev = entry?.pick ?? null;
+      const hasPick = entry != null;
       const isStarted = started(match) || dayPassed;
       const live = match.status === 'live';
       const finished = match.status === 'finished' || (dayPassed && !live);
@@ -352,33 +365,35 @@ export function KingPlayScreen({
       if (isStarted) return 'missed';
       return 'open';
     },
-    [dayPassed, isGame, pickFor],
+    [dayPassed, pickEntryFor],
   );
 
   const pickLabelOf = useCallback(
     (match: Match): string | null => {
-      const prev = pickFor(match.id);
-      if (!prev) return null;
-      if (!isGame && prev.home != null && prev.away != null) {
-        return `${prev.home} - ${prev.away}`;
+      const entry = pickEntryFor(match.id);
+      if (!entry) return null;
+      const prev = entry.pick;
+      if (entry.mode === 'exact' && prev.home != null && prev.away != null) {
+        return `${prev.away} - ${prev.home}`;
       }
       if (prev.type === 'home') return copy.winOf.replace('{team}', teamName(match.homeTeam));
       if (prev.type === 'away') return copy.winOf.replace('{team}', teamName(match.awayTeam));
       if (prev.type === 'draw') return copy.draw;
       return null;
     },
-    [copy.draw, copy.winOf, isGame, pickFor, teamName],
+    [copy.draw, copy.winOf, pickEntryFor, teamName],
   );
 
   const scoreDisplay = useCallback(
     (match: Match) => {
-      const prev = pickFor(match.id);
+      const entry = pickEntryFor(match.id);
+      const prev = entry?.mode === 'exact' ? entry.pick : null;
       return {
         home: prev?.home != null ? String(prev.home) : '',
         away: prev?.away != null ? String(prev.away) : '',
       };
     },
-    [pickFor],
+    [pickEntryFor],
   );
 
   const switchMode = (next: KingRouteMode) => {
@@ -404,8 +419,7 @@ export function KingPlayScreen({
     else router.replace('/(tabs)/rank' as never);
   };
 
-  const title =
-    tab === 'history' ? copy.tabHistory : isGame ? copy.playModePredictions : copy.hubResultsTitle;
+  const title = tab === 'history' ? copy.tabHistory : copy.playModePredictions;
   const cardCopy = {
     predictNow: copy.predictNow,
     predicted: copy.predicted,
@@ -424,40 +438,14 @@ export function KingPlayScreen({
     vs: copy.vs,
   };
 
-  const sheetBg = theme.isDark ? (['#0C051A', '#07040D'] as const) : (['#FFFFFF', '#F8F7FF'] as const);
+  const sheetBg = theme.isDark ? (['#0C051A', '#07040D'] as const) : (['#FFFFFF', '#F8F5FF'] as const);
+  const sheetConfirmGradient = theme.isDark ? (['#3D0AB3', '#190448'] as const) : (['#6E38D5', '#4B1FA3'] as const);
 
   return (
     <View style={[styles.root, { backgroundColor: theme.screen }]}>
       <StatusBar barStyle={theme.statusBar === 'dark' ? 'dark-content' : 'light-content'} />
 
       <KingPlayHeader title={title} onBack={goBack} backLabel={copy.back} theme={theme} />
-
-      <View
-        style={[
-          styles.modeTrack,
-          {
-            marginHorizontal: SIDE,
-            marginTop: 8,
-            backgroundColor: theme.modeTrackBg,
-            borderColor: theme.modeTrackBorder,
-          },
-        ]}
-      >
-        <ModeTab
-          label={copy.playModePredictions}
-          active={mode === 'game'}
-          theme={theme}
-          font={fontSemi}
-          onPress={() => switchMode('game')}
-        />
-        <ModeTab
-          label={copy.hubResultsTitle}
-          active={mode === 'results'}
-          theme={theme}
-          font={fontSemi}
-          onPress={() => switchMode('results')}
-        />
-      </View>
 
       {tab === 'history' ? (
         <KingHistoryList
@@ -520,7 +508,9 @@ export function KingPlayScreen({
           ) : (
             matches.map((match, index) => {
               const phase = phaseOf(match);
-              const prev = pickFor(match.id);
+              const entry = pickEntryFor(match.id);
+              const prev = entry?.pick ?? null;
+              const isExactCard = entry?.mode === 'exact';
               const button = kingCardButton({
                 dayPassed,
                 started: started(match) || isPostponed(match),
@@ -537,10 +527,10 @@ export function KingPlayScreen({
               const draft = scoreDisplay(match);
               return (
                 <PlayMatchCard
-                  key={`${apiMode}-${match.id}`}
+                  key={`unified-${match.id}`}
                   match={match}
                   index={index}
-                  isGame={isGame}
+                  isGame={!isExactCard}
                   theme={theme}
                   phase={phase}
                   pick={prev?.type ?? null}
@@ -568,15 +558,77 @@ export function KingPlayScreen({
           style={styles.backdrop}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={closeSheet} />
-          <LinearGradient colors={[...sheetBg]} style={[styles.sheet, { borderColor: theme.modeTrackBorder }]}>
+          <LinearGradient
+            colors={[...sheetBg]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={[
+              styles.sheet,
+              {
+                borderColor: theme.isDark ? 'rgba(168,85,247,0.22)' : '#E5DCFA',
+                shadowColor: theme.isDark ? '#5A129E' : '#4B1FA3',
+              },
+            ]}
+          >
             <Pressable onPress={closeSheet} style={styles.close} hitSlop={8}>
-              <Ionicons name="close" size={28} color={theme.ink} />
+              <Ionicons name="close" size={28} color={theme.isDark ? '#D4D0E2' : theme.ink} />
             </Pressable>
             <Text style={[styles.sheetTitle, { color: theme.ink, fontFamily: fontSemi }]}>{copy.sheetTitle}</Text>
 
-            {sheetMatch && isGame ? (
+            {sheetMatch ? (
+              <View style={styles.sheetTeams}>
+                <SheetTeam name={teamName(sheetMatch.awayTeam)} logo={sheetMatch.awayTeam.logo} theme={theme} font={fontSemi} />
+                <View style={styles.sheetMid}>
+                  <Text style={[styles.sheetVs, { color: theme.isDark ? '#A855F7' : theme.primary, fontFamily: fontSemi }]}>
+                    {copy.vs}
+                  </Text>
+                  <Text style={[styles.sheetTime, { color: theme.muted, fontFamily: fontMedium }]}>
+                    {sheetMatch.time || ''}
+                  </Text>
+                </View>
+                <SheetTeam name={teamName(sheetMatch.homeTeam)} logo={sheetMatch.homeTeam.logo} theme={theme} font={fontSemi} />
+              </View>
+            ) : null}
+
+            <View
+              style={[
+                styles.sheetModeTrack,
+                {
+                  backgroundColor: theme.isDark ? 'rgba(255,255,255,0.05)' : '#F2ECFF',
+                  borderColor: theme.isDark ? 'rgba(168,85,247,0.2)' : '#E0D4FB',
+                },
+              ]}
+            >
+              <ModeTab
+                label={copy.pickModeExact}
+                active={sheetMode === 'exact'}
+                theme={theme}
+                font={fontSemi}
+                onPress={() => setSheetMode('exact')}
+              />
+              <ModeTab
+                label={copy.pickModeWinner}
+                active={sheetMode === 'winner'}
+                theme={theme}
+                font={fontSemi}
+                onPress={() => setSheetMode('winner')}
+              />
+            </View>
+
+            {sheetMatch && sheetMode === 'exact' ? (
               <>
-                <Text style={[styles.pickHint, { color: theme.muted, fontFamily: fontMedium }]}>{copy.pickWinner}</Text>
+                <Text style={[styles.resultTitle, { color: theme.ink, fontFamily: fontSemi }]}>{copy.matchResult}</Text>
+                <View style={styles.scoreRow}>
+                  <ScoreInput value={awayText} onChange={setAwayText} theme={theme} font={fontBold} />
+                  <Text style={[styles.scoreVs, { color: theme.isDark ? '#A855F7' : theme.primary, fontFamily: fontSemi }]}>
+                    {copy.vs}
+                  </Text>
+                  <ScoreInput value={homeText} onChange={setHomeText} theme={theme} font={fontBold} />
+                </View>
+              </>
+            ) : sheetMatch ? (
+              <>
+                <Text style={[styles.resultTitle, { color: theme.ink, fontFamily: fontSemi }]}>{copy.pickWinner}</Text>
                 <View style={styles.pickRow}>
                   <PickTeam
                     name={teamName(sheetMatch.awayTeam)}
@@ -613,9 +665,6 @@ export function KingPlayScreen({
                     >
                       {copy.draw}
                     </Text>
-                    <Text style={[styles.sheetTime, { color: theme.muted, fontFamily: fontMedium }]}>
-                      {sheetMatch.time || ''}
-                    </Text>
                   </View>
                   <PickTeam
                     name={teamName(sheetMatch.homeTeam)}
@@ -627,25 +676,6 @@ export function KingPlayScreen({
                   />
                 </View>
               </>
-            ) : sheetMatch ? (
-              <>
-                <View style={styles.sheetTeams}>
-                  <SheetTeam name={teamName(sheetMatch.awayTeam)} logo={sheetMatch.awayTeam.logo} theme={theme} font={fontSemi} />
-                  <View style={styles.sheetMid}>
-                    <Text style={[styles.sheetVs, { color: theme.primary, fontFamily: fontSemi }]}>{copy.vs}</Text>
-                    <Text style={[styles.sheetTime, { color: theme.muted, fontFamily: fontMedium }]}>
-                      {sheetMatch.time || ''}
-                    </Text>
-                  </View>
-                  <SheetTeam name={teamName(sheetMatch.homeTeam)} logo={sheetMatch.homeTeam.logo} theme={theme} font={fontSemi} />
-                </View>
-                <Text style={[styles.resultTitle, { color: theme.ink, fontFamily: fontSemi }]}>{copy.matchResult}</Text>
-                <View style={styles.scoreRow}>
-                  <ScoreInput value={awayText} onChange={setAwayText} theme={theme} font={fontBold} />
-                  <Text style={[styles.scoreColon, { color: theme.muted, fontFamily: fontSemi }]}>:</Text>
-                  <ScoreInput value={homeText} onChange={setHomeText} theme={theme} font={fontBold} />
-                </View>
-              </>
             ) : null}
 
             <Pressable
@@ -653,13 +683,23 @@ export function KingPlayScreen({
               onPress={confirmSheet}
               style={[styles.sheetConfirm, !sheetReady && styles.dimmed]}
             >
-              <LinearGradient colors={KING_BUTTON_GRADIENT} style={styles.footerBtn}>
+              <LinearGradient
+                colors={[...sheetConfirmGradient]}
+                start={{ x: 0.5, y: 0 }}
+                end={{ x: 0.5, y: 1 }}
+                style={styles.footerBtn}
+              >
                 <Text style={[styles.footerText, { fontFamily: fontSemi }]} maxFontSizeMultiplier={1.15}>
                   {copy.confirm}
                 </Text>
               </LinearGradient>
             </Pressable>
-            <Text style={[styles.hint, { color: theme.muted, fontFamily: fontRegular }]}>{copy.editHint}</Text>
+            <View style={styles.hintRow}>
+              <Text style={[styles.hint, { color: theme.muted, fontFamily: fontRegular, marginTop: 0 }]}>
+                {copy.editHint}
+              </Text>
+              <Ionicons name="information-circle-outline" size={15} color={theme.muted} />
+            </View>
           </LinearGradient>
         </KeyboardAvoidingView>
         {sheetMatch ? <KingToast toast={toast} onHide={() => setToast(null)} /> : null}
@@ -780,14 +820,24 @@ function ScoreInput({
   font: string;
 }) {
   return (
-    <View style={[styles.scoreBox, { backgroundColor: theme.scoreIdleBg, borderColor: theme.primary }]}>
+    <View
+      style={[
+        styles.scoreBox,
+        {
+          backgroundColor: theme.isDark ? '#0E091A' : '#F5F2FF',
+          borderColor: value !== ''
+            ? (theme.isDark ? '#A855F7' : theme.primary)
+            : (theme.isDark ? 'rgba(255,255,255,0.12)' : '#DCD2F5'),
+        },
+      ]}
+    >
       <TextInput
         value={value}
         onChangeText={(text) => onChange(text.replace(/\D/g, '').slice(0, 2))}
         keyboardType="number-pad"
         maxLength={2}
-        placeholder="-"
-        placeholderTextColor={theme.scoreIdleText}
+        placeholder="—"
+        placeholderTextColor={theme.isDark ? 'rgba(255,255,255,0.35)' : '#9C8EC4'}
         style={[styles.scoreInput, { color: theme.ink, fontFamily: font }]}
         selectionColor={theme.primary}
       />
@@ -799,6 +849,94 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { paddingHorizontal: SIDE, gap: 14, paddingTop: 4 },
   banner: { width: '100%', height: 161, borderRadius: 17 },
+  prizeBanner: {
+    width: '100%',
+    minHeight: 132,
+    borderRadius: 20,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(196,181,253,0.32)',
+    shadowColor: '#4C1D95',
+    shadowOpacity: 0.3,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+    direction: 'ltr',
+  },
+  prizeGlowLeft: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    backgroundColor: 'rgba(168,85,247,0.28)',
+    top: -40,
+    left: -30,
+  },
+  prizeGlowRight: {
+    position: 'absolute',
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(245,158,11,0.16)',
+    bottom: -50,
+    right: -20,
+  },
+  prizeIconWrap: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(253,230,138,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prizeMedal: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#F59E0B',
+    shadowOpacity: 0.45,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  prizeCopy: {
+    flex: 1,
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  prizeEyebrow: {
+    color: '#FDE68A',
+    fontSize: 20,
+    textAlign: 'right',
+  },
+  prizePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  prizePillText: {
+    color: '#3B0764',
+    fontSize: 14,
+  },
+  prizeSub: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 12,
+    textAlign: 'right',
+  },
   modeTrack: {
     height: 51,
     borderRadius: 16,
@@ -838,17 +976,30 @@ const styles = StyleSheet.create({
   center: { marginTop: 40, alignItems: 'center' },
   centerText: { fontSize: 15, textAlign: 'center' },
   retry: { marginTop: 8, fontSize: 15 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', justifyContent: 'center' },
   sheet: {
-    marginHorizontal: 16,
-    borderRadius: 28,
-    paddingTop: 16,
-    paddingBottom: 20,
-    paddingHorizontal: 20,
+    marginHorizontal: 18,
+    borderRadius: 36,
+    paddingTop: 18,
+    paddingBottom: 22,
+    paddingHorizontal: 22,
     borderWidth: 1,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.36,
+    shadowRadius: 24,
+    elevation: 14,
+  },
+  sheetModeTrack: {
+    marginTop: 16,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    flexDirection: 'row',
+    gap: 4,
   },
   close: { height: 36, justifyContent: 'center', alignSelf: 'flex-start' },
-  sheetTitle: { fontSize: 22, textAlign: 'center' },
+  sheetTitle: { fontSize: 23, textAlign: 'center', marginTop: 2 },
   pickHint: { fontSize: 14, textAlign: 'center', marginTop: 8 },
   pickRow: {
     marginTop: 20,
@@ -897,35 +1048,43 @@ const styles = StyleSheet.create({
   sheetTime: { fontSize: 12, marginTop: 4, textAlign: 'center' },
   resultTitle: { fontSize: 20, textAlign: 'center', marginTop: 20 },
   scoreRow: {
-    marginTop: 14,
+    marginTop: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    paddingHorizontal: 6,
     direction: 'ltr',
   },
   scoreBox: {
-    width: 88,
-    height: 64,
-    borderRadius: 14,
+    width: 95,
+    height: 74,
+    borderRadius: 18,
     borderWidth: 1.5,
     overflow: 'hidden',
   },
   scoreInput: {
     flex: 1,
-    fontSize: 28,
+    fontSize: 30,
     textAlign: 'center',
     padding: 0,
   },
+  scoreVs: { fontSize: 24 },
   scoreColon: { fontSize: 26 },
   sheetConfirm: { marginTop: 28 },
   footerBtn: {
-    height: 54,
-    borderRadius: 14,
+    height: 56,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
   },
   footerText: { color: '#fff', fontSize: 18 },
+  hintRow: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
   hint: { marginTop: 10, fontSize: 12, textAlign: 'center' },
   dimmed: { opacity: 0.45 },
 });

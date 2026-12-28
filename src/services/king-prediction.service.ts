@@ -10,7 +10,12 @@
 import type { Prediction } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { calendarTodayKey } from '../utils/calendar-day-bounds.util';
-import { pickMostImportantFixtures } from '../utils/fixture-importance';
+import {
+  isBig5LeagueFixture,
+  isMajorLeagueId,
+  pickMostImportantFixtures,
+} from '../utils/fixture-importance';
+import { scores365CompetitionToLeagueId } from '../utils/scores365-league-id.util';
 import { projectMatchesForListView } from '../utils/matches-list-projection.util';
 import { XP_VALUES } from './xp.service';
 import { identityFor, loadFeaturedBadges } from './elite-badge.service';
@@ -24,7 +29,8 @@ import {
 } from './king-prediction-rules';
 
 export type KingMode = 'winner' | 'exact';
-export type KingPeriod = 'week' | 'all';
+export type KingQueryMode = KingMode | 'all';
+export type KingPeriod = 'day' | 'week' | 'all';
 export type WinnerPick = 'home' | 'draw' | 'away';
 
 const WINNER_XP = XP_VALUES.PREDICTION_WINNER;
@@ -319,16 +325,49 @@ async function overlayKingLive(fixtures: any[]): Promise<any[]> {
   }
 }
 
+const KING_IMPORTANT_SCORES365_IDS = new Set<number>([
+  // Raw + synthetic Scores365 ids for Egypt, Saudi, UCL, UEL, Conference, CAF CL
+  552, 649, 572, 573, 624, 7, 11, 17, 25, 35,
+  scores365CompetitionToLeagueId(552),
+  scores365CompetitionToLeagueId(649),
+  scores365CompetitionToLeagueId(572),
+  scores365CompetitionToLeagueId(573),
+  scores365CompetitionToLeagueId(624),
+]);
+
+const KING_FINAL_RE = /\bfinal\b|نهائي/i;
+const KING_NOT_FINAL_RE = /semi|quarter|1\/4|1\/8|eighth|play-?off|نصف|ربع/i;
+
+function isImportantKingFixture(fixture: any): boolean {
+  if (isBig5LeagueFixture(fixture)) return true;
+  const leagueId = Number(fixture?.league?.id ?? 0);
+  if (isMajorLeagueId(leagueId) || KING_IMPORTANT_SCORES365_IDS.has(leagueId)) return true;
+
+  const name = String(fixture?.league?.name ?? '');
+  const round = String(fixture?.league?.round ?? '');
+  if (
+    /uefa champions league|europa league|conference league|world cup|euro\b|copa america|afcon|africa cup|caf champions|egyptian premier|saudi pro|الدوري المصري|الدوري السعودي|دوري أبطال/i.test(
+      name,
+    )
+  ) {
+    return true;
+  }
+  if (round && KING_FINAL_RE.test(round) && !KING_NOT_FINAL_RE.test(round)) return true;
+  return false;
+}
+
 /**
  * Rank the day's fixtures as if none have kicked off, so a match that is live
  * or finished does not fall out of the ten. Women's, reserve and youth sides
- * stay out so a quiet day does not fill up with them.
- *
- * The ten are the most important matches across every league — the same slate
- * for King of Predictions and King of Results.
+ * stay out, and only genuinely important competitions (Big 5, UCL/UEL, major
+ * international & regional leagues, finals) are selected when available.
  */
 function rankKingFixtureIds(fixtures: any[]): number[] {
-  const asUpcoming = fixtures.filter((f) => !isSecondaryFixture(f)).map((original) => ({
+  const nonSecondary = fixtures.filter((f) => !isSecondaryFixture(f));
+  const importantPool = nonSecondary.filter(isImportantKingFixture);
+  const eligible = importantPool.length > 0 ? importantPool : nonSecondary;
+
+  const asUpcoming = eligible.map((original) => ({
     ...original,
     fixture: {
       ...original?.fixture,
@@ -467,6 +506,8 @@ export interface UpsertKingPredictionInput {
   leagueName?: string | null;
   dailyLimit: number;
   coinsSpent: number;
+  /** Unified popup: when switching between winner and exact before kickoff, replace the other mode row without burning a second daily slot. */
+  replaceOtherMode?: boolean;
 }
 
 export interface UpsertKingPredictionResult {
@@ -495,17 +536,12 @@ export async function upsertKingPrediction(
   const dayKey = cairoDayKey();
   const now = new Date();
 
-  // When a curated slate exists for today, only those fixtures accept new/updated picks,
-  // unless the match belongs to the user's completed Coach King squad for this gameweek.
+  // When a curated slate exists for today, only those fixtures accept new/updated picks.
   if (fixture?.kickoff) {
     const slateDay = cairoDayKey(fixture.kickoff);
     const slateIds = await getKingDailySlateIds(slateDay);
     if (slateIds.length > 0 && !slateIds.includes(input.apiMatchId)) {
-      const { isUserCoachKingSquadFixture } = await import('./coach-king.service');
-      const inCoachKingSquad = await isUserCoachKingSquadFixture(user.id, input.apiMatchId, now);
-      if (!inCoachKingSquad) {
-        throw new KingPredictionError('MATCH_NOT_ELIGIBLE');
-      }
+      throw new KingPredictionError('MATCH_NOT_ELIGIBLE');
     }
   }
 
@@ -561,7 +597,30 @@ export async function upsertKingPrediction(
         const verdict = lockVerdict(fixture, { isNew: true }, now);
         if (verdict !== 'OPEN') throw new KingPredictionError(verdict);
 
-        const used = await claimDailySlot(tx, user.id, dayKey, input.dailyLimit);
+        let reusedSlotFromOtherMode = false;
+        if (input.replaceOtherMode) {
+          const otherMode: KingMode = input.mode === 'exact' ? 'winner' : 'exact';
+          const other = await tx.prediction.findUnique({
+            where: {
+              userId_apiMatchId_kingMode: {
+                userId: user.id,
+                apiMatchId: input.apiMatchId,
+                kingMode: otherMode,
+              },
+            },
+          });
+          if (other) {
+            if (other.isCorrect !== null) {
+              throw new KingPredictionError('ALREADY_RESOLVED');
+            }
+            await tx.prediction.delete({ where: { id: other.id } });
+            reusedSlotFromOtherMode = true;
+          }
+        }
+
+        const used = reusedSlotFromOtherMode
+          ? await readDailyCount(tx, user.id, dayKey)
+          : await claimDailySlot(tx, user.id, dayKey, input.dailyLimit);
         if (used == null) throw new KingPredictionError('DAILY_LIMIT_REACHED');
 
         const prediction = await tx.prediction.create({
@@ -587,7 +646,7 @@ export async function upsertKingPrediction(
         return {
           prediction,
           remaining: Math.max(0, input.dailyLimit - used),
-          updated: false,
+          updated: reusedSlotFromOtherMode,
           coins: user.coins,
         };
       });
@@ -668,7 +727,7 @@ export interface KingLeaderboardEntry {
 }
 
 export interface KingLeaderboardResult {
-  mode: KingMode;
+  mode: KingQueryMode;
   period: KingPeriod;
   entries: KingLeaderboardEntry[];
   me: { rank: number | null; xp: number; userId: string } | null;
@@ -676,7 +735,7 @@ export interface KingLeaderboardResult {
 
 export async function getKingLeaderboard(params: {
   clerkUserId: string;
-  mode: KingMode;
+  mode: KingQueryMode;
   period: KingPeriod;
   limit: number;
 }): Promise<KingLeaderboardResult> {
@@ -685,17 +744,23 @@ export async function getKingLeaderboard(params: {
     select: { id: true },
   });
 
-  const week = params.period === 'week' ? cairoWeekBounds() : null;
+  const periodBounds =
+    params.period === 'day'
+      ? cairoDayRange(cairoDayKey())
+      : params.period === 'week'
+        ? cairoWeekBounds()
+        : null;
   const predictions = await prisma.prediction.findMany({
     where: {
       isCorrect: true,
       ...modeWhere(params.mode),
-      ...(week ? kingWeekWhere(week) : {}),
+      ...(periodBounds ? kingWeekWhere(periodBounds) : {}),
     },
     select: {
       id: true,
       userId: true,
       apiMatchId: true,
+      kingMode: true,
       predictedHomeScore: true,
       predictedAwayScore: true,
       settledHomeScore: true,
@@ -703,13 +768,15 @@ export async function getKingLeaderboard(params: {
     },
   });
 
-  // Rows settled before King of Results required the exact scoreline were
-  // marked correct for the right winner alone; only exact hits count here.
+  // Exact rows that matched the exact scoreline earn EXACT_XP (3); exact rows
+  // that missed the scoreline but got the winner/outcome right earn WINNER_XP (1).
   const finalScoreByMatch = new Map<number, { home: number | null; away: number | null }>();
-  const unsnapshotted = predictions.filter((p) => p.settledHomeScore == null || p.settledAwayScore == null);
-  if (params.mode === 'exact' && unsnapshotted.length > 0) {
+  const exactRowsNeedingScore = predictions.filter(
+    (p) => (p.kingMode === 'exact' || params.mode === 'exact') && (p.settledHomeScore == null || p.settledAwayScore == null),
+  );
+  if (exactRowsNeedingScore.length > 0) {
     const fixtures = await prisma.cachedFixture.findMany({
-      where: { fixtureId: { in: [...new Set(unsnapshotted.map((p) => p.apiMatchId))] } },
+      where: { fixtureId: { in: [...new Set(exactRowsNeedingScore.map((p) => p.apiMatchId))] } },
       select: { fixtureId: true, homeScore: true, awayScore: true },
     });
     for (const f of fixtures) {
@@ -717,24 +784,35 @@ export async function getKingLeaderboard(params: {
     }
   }
 
-  const points = params.mode === 'winner' ? WINNER_XP : EXACT_XP;
   const xpByUser = new Map<string, number>();
+  // When mode='all', legacy users who submitted both a winner and an exact row
+  // for the same match should only earn the higher score for that match once.
+  const bestByUserMatch = params.mode === 'all' ? new Map<string, number>() : null;
   for (const row of predictions) {
-    if (params.mode === 'exact') {
+    const isExactRow = params.mode === 'exact' || row.kingMode === 'exact';
+    let points = WINNER_XP;
+    if (isExactRow) {
       const final =
         row.settledHomeScore != null && row.settledAwayScore != null
           ? { home: row.settledHomeScore, away: row.settledAwayScore }
           : finalScoreByMatch.get(row.apiMatchId);
-      if (
-        final &&
-        final.home != null &&
-        final.away != null &&
-        (final.home !== row.predictedHomeScore || final.away !== row.predictedAwayScore)
-      ) {
-        continue;
-      }
+      const hitExact =
+        !final ||
+        final.home == null ||
+        final.away == null ||
+        (final.home === row.predictedHomeScore && final.away === row.predictedAwayScore);
+      points = hitExact ? EXACT_XP : WINNER_XP;
     }
-    xpByUser.set(row.userId, (xpByUser.get(row.userId) ?? 0) + points);
+    if (bestByUserMatch) {
+      const key = `${row.userId}:${row.apiMatchId}`;
+      const prev = bestByUserMatch.get(key) ?? 0;
+      if (points > prev) {
+        bestByUserMatch.set(key, points);
+        xpByUser.set(row.userId, (xpByUser.get(row.userId) ?? 0) + (points - prev));
+      }
+    } else {
+      xpByUser.set(row.userId, (xpByUser.get(row.userId) ?? 0) + points);
+    }
   }
 
   const ranked = [...xpByUser.entries()]
@@ -805,8 +883,8 @@ export interface KingHistoryResult {
   hasMore: boolean;
 }
 
-function modeWhere(mode: KingMode) {
-  return { kingMode: mode };
+function modeWhere(mode: KingQueryMode) {
+  return mode === 'all' ? {} : { kingMode: mode };
 }
 
 const STATUS_WHERE: Record<Exclude<KingHistoryStatus, 'all'>, object> = {
@@ -817,7 +895,7 @@ const STATUS_WHERE: Record<Exclude<KingHistoryStatus, 'all'>, object> = {
 
 export async function getKingHistory(params: {
   clerkUserId: string;
-  mode: KingMode;
+  mode: KingQueryMode;
   status: KingHistoryStatus;
   page: number;
   limit: number;

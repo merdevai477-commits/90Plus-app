@@ -1,4 +1,5 @@
 import {
+  gradePrediction,
   isExactPredictionCorrect,
   isWinnerPredictionCorrect,
   judgePrediction,
@@ -203,7 +204,7 @@ describe('winner pick follows the team the user chose', () => {
     expect(judgePrediction(nassrAway, line)).toBe(false);
   });
 
-  it('an exact scoreline ignores a swapped team order', () => {
+  it('an exact scoreline ignores a swapped team order for exact grade, but falls back to winner grade', () => {
     const line = settled({
       winner: 'home',
       homeScore: 6,
@@ -214,7 +215,7 @@ describe('winner pick follows the team the user chose', () => {
       awayTeamName: 'Pakhtakor',
     });
     expect(
-      judgePrediction(
+      gradePrediction(
         {
           predictionType: 'away',
           predictedHomeScore: 2,
@@ -224,9 +225,9 @@ describe('winner pick follows the team the user chose', () => {
         },
         line,
       ),
-    ).toBe(false);
+    ).toBe('winner');
     expect(
-      judgePrediction(
+      gradePrediction(
         {
           predictionType: 'home',
           predictedHomeScore: 6,
@@ -236,6 +237,80 @@ describe('winner pick follows the team the user chose', () => {
         },
         line,
       ),
-    ).toBe(true);
+    ).toBe('exact');
+  });
+});
+
+describe('exact scoreline fallback to winner (1 pt vs 3 pts)', () => {
+  it('awards winner (1 pt) when predicted 3-0 Liverpool and actual is 4-1 Liverpool', () => {
+    const line = settled({
+      winner: 'home',
+      homeScore: 4,
+      awayScore: 1,
+      homeTeamName: 'Liverpool',
+      awayTeamName: 'Real Madrid',
+    });
+    const pick = {
+      predictionType: 'home',
+      predictedHomeScore: 3,
+      predictedAwayScore: 0,
+      homeTeam: 'Liverpool',
+      awayTeam: 'Real Madrid',
+    };
+    expect(gradePrediction(pick, line)).toBe('winner');
+    expect(judgePrediction(pick, line)).toBe(true);
+  });
+
+  it('awards exact (3 pts) when predicted 3-0 and actual is 3-0', () => {
+    const line = settled({
+      winner: 'home',
+      homeScore: 3,
+      awayScore: 0,
+      homeTeamName: 'Liverpool',
+      awayTeamName: 'Real Madrid',
+    });
+    const pick = {
+      predictionType: 'home',
+      predictedHomeScore: 3,
+      predictedAwayScore: 0,
+      homeTeam: 'Liverpool',
+      awayTeam: 'Real Madrid',
+    };
+    expect(gradePrediction(pick, line)).toBe('exact');
+    expect(judgePrediction(pick, line)).toBe(true);
+  });
+
+  it('marks wrong (0 pts) when predicted 3-0 Liverpool and actual is 1-1 or 0-1', () => {
+    const pick = {
+      predictionType: 'home',
+      predictedHomeScore: 3,
+      predictedAwayScore: 0,
+      homeTeam: 'Liverpool',
+      awayTeam: 'Real Madrid',
+    };
+    expect(gradePrediction(pick, settled({ winner: 'draw', homeScore: 1, awayScore: 1 }))).toBe('wrong');
+    expect(gradePrediction(pick, settled({ winner: 'away', homeScore: 0, awayScore: 1 }))).toBe('wrong');
+    expect(judgePrediction(pick, settled({ winner: 'away', homeScore: 0, awayScore: 1 }))).toBe(false);
+  });
+
+  it('awards winner (1 pt) on different draw scoreline in FT, but wrong on draw pick in PEN', () => {
+    const drawPick = {
+      predictionType: 'draw',
+      predictedHomeScore: 1,
+      predictedAwayScore: 1,
+    };
+    expect(gradePrediction(drawPick, settled({ winner: 'draw', homeScore: 2, awayScore: 2 }))).toBe('winner');
+    expect(
+      gradePrediction(
+        { predictionType: 'draw', predictedHomeScore: 0, predictedAwayScore: 0 },
+        settled({ status: 'PEN', winner: 'home', homeScore: 1, awayScore: 1 }),
+      ),
+    ).toBe('wrong');
+    expect(
+      gradePrediction(
+        drawPick,
+        settled({ status: 'PEN', winner: 'home', homeScore: 1, awayScore: 1 }),
+      ),
+    ).toBe('exact');
   });
 });

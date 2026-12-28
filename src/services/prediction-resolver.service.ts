@@ -13,7 +13,7 @@ import { awardXp, levelFromXp, XP_VALUES } from './xp.service';
 import { clearResponseCache } from '../middleware/responseCache.middleware';
 import { acquireSettleLock, startLeaseHeartbeat, type LeaseHeartbeat } from './prediction-settle-lock';
 import {
-  judgePrediction,
+  gradePrediction,
   resolveSettlementInput,
   type SettlementFixtureInput,
   type SettlementOk,
@@ -81,12 +81,13 @@ function hasScoreline(prediction: ScoredPrediction): boolean {
   return prediction.predictedHomeScore != null && prediction.predictedAwayScore != null;
 }
 
-function isPredictionCorrect(prediction: ScoredPrediction, settled: SettlementOk): boolean | null {
-  return judgePrediction(prediction, settled);
-}
-
-export function predictionXpAction(prediction: ScoredPrediction): 'PREDICTION_EXACT' | 'PREDICTION_WINNER' {
-  return hasScoreline(prediction) ? 'PREDICTION_EXACT' : 'PREDICTION_WINNER';
+export function predictionXpAction(
+  prediction: ScoredPrediction,
+  settled?: SettlementOk,
+): 'PREDICTION_EXACT' | 'PREDICTION_WINNER' {
+  if (!hasScoreline(prediction)) return 'PREDICTION_WINNER';
+  if (!settled) return 'PREDICTION_EXACT';
+  return gradePrediction(prediction, settled) === 'exact' ? 'PREDICTION_EXACT' : 'PREDICTION_WINNER';
 }
 
 type ResolveOpts = { source?: SettleSource; prefetched?: PrefetchedSnapshot };
@@ -256,8 +257,8 @@ export class PredictionResolverService {
         break;
       }
       const prediction = predictions[index];
-      const judged = isPredictionCorrect(prediction, settled);
-      if (judged == null) {
+      const grade = gradePrediction(prediction, settled);
+      if (grade == null) {
         // Team labels don't match either order. Leave the row pending instead of marking it wrong.
         recordSettleMetric('SETTLE_ORIENTATION_UNKNOWN');
         logger.warn(
@@ -269,8 +270,8 @@ export class PredictionResolverService {
         );
         continue;
       }
-      const isCorrect = judged;
-      const xpAction = predictionXpAction(prediction);
+      const isCorrect = grade !== 'wrong';
+      const xpAction = grade === 'exact' ? 'PREDICTION_EXACT' : 'PREDICTION_WINNER';
       const points = isCorrect ? XP_VALUES[xpAction] : 0;
 
       try {
@@ -426,6 +427,7 @@ export class PredictionResolverService {
         }),
       );
       clearResponseCache('/predictions/stats').catch(() => {});
+      clearResponseCache('/predictions/user').catch(() => {});
       return { outcome: aborted, settled: correctCount + wrongCount, staleOnly: false };
     }
 
@@ -447,11 +449,7 @@ export class PredictionResolverService {
     }
 
     clearResponseCache('/predictions/stats').catch(() => {});
-    if (correctCount > 0) {
-      import('./coach-king.service')
-        .then((mod) => mod.invalidateBoard())
-        .catch(() => {});
-    }
+    clearResponseCache('/predictions/user').catch(() => {});
     const settledCount = correctCount + wrongCount;
     return {
       outcome: 'SETTLE_COMPLETE',

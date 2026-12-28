@@ -222,26 +222,50 @@ export function orientWinner(winner: SettlementWinner, orientation: TeamOrientat
   return winner === 'home' ? 'away' : 'home';
 }
 
+export type PredictionGrade = 'exact' | 'winner' | 'wrong';
+
 /**
- * A row with a scoreline is a King of Results pick (numbers only).
- * A winner pick is graded on the team the user chose.
- * A positive swap flips home/away. Names that match neither way (Arabic cache
- * vs English pick, or a suffix the matcher does not strip) are not evidence of
- * a swap, so the raw home/away compare stands and the row still settles.
+ * Grade a prediction against a settled match:
+ * - Scoreline pick matching exact regulation/ET goals -> 'exact' (3 pts).
+ * - Scoreline pick missing exact score, OR winner-only pick, whose predicted
+ *   outcome (home/draw/away) matches the settled winner -> 'winner' (1 pt).
+ * - Otherwise -> 'wrong' (0 pts).
+ *
+ * A positive team-name swap flips home/away for winner grading. Names that
+ * match neither way are not evidence of a swap, so the raw home/away compare
+ * stands and the row still settles.
  */
-export function judgePrediction(prediction: JudgeablePrediction, settled: SettlementOk): boolean | null {
-  if (prediction.predictedHomeScore != null && prediction.predictedAwayScore != null) {
-    return isExactPredictionCorrect(
-      prediction.predictedHomeScore,
-      prediction.predictedAwayScore,
-      settled.exactHomeScore,
-      settled.exactAwayScore,
-    );
+export function gradePrediction(prediction: JudgeablePrediction, settled: SettlementOk): PredictionGrade | null {
+  const hasScoreline = prediction.predictedHomeScore != null && prediction.predictedAwayScore != null;
+  if (hasScoreline) {
+    if (
+      isExactPredictionCorrect(
+        prediction.predictedHomeScore!,
+        prediction.predictedAwayScore!,
+        settled.exactHomeScore,
+        settled.exactAwayScore,
+      )
+    ) {
+      return 'exact';
+    }
   }
   const orientation = winnerTeamOrientation(prediction, settled);
   const winner = orientation === 'swapped' ? orientWinner(settled.winner, orientation) : settled.winner;
   if (winner == null) return null;
-  return isWinnerPredictionCorrect(prediction.predictionType, winner, settled.status);
+  const predictedOutcome = hasScoreline
+    ? winnerFromScores(prediction.predictedHomeScore!, prediction.predictedAwayScore!)
+    : prediction.predictionType;
+  return isWinnerPredictionCorrect(predictedOutcome, winner, settled.status) ? 'winner' : 'wrong';
+}
+
+/**
+ * Boolean correctness wrapper over `gradePrediction`.
+ * Both 'exact' (3 pts) and 'winner' (1 pt) are correct; 'wrong' is false.
+ */
+export function judgePrediction(prediction: JudgeablePrediction, settled: SettlementOk): boolean | null {
+  const grade = gradePrediction(prediction, settled);
+  if (grade == null) return null;
+  return grade !== 'wrong';
 }
 
 export type StoredVerdictBucket = 'wrongToCorrect' | 'correctToWrong' | 'unchanged';

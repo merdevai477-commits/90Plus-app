@@ -486,3 +486,74 @@ describe('VOID hand-off (E11)', () => {
     expect(r.outcome).toBe('SETTLE_GATE_REJECTED');
   });
 });
+
+describe('exact scoreline fallback to winner XP action', () => {
+  it('awards PREDICTION_WINNER for 3-0 predicted when match ends 4-1, PREDICTION_EXACT for 4-1, and 0 for 0-2', async () => {
+    mockLoad.mockResolvedValue({
+      status: 'FT',
+      homeScore: 4,
+      awayScore: 1,
+      homeTeamName: 'Liverpool',
+      awayTeamName: 'Real Madrid',
+    });
+    const freshDate = new Date(Date.now() - 2 * 3600_000);
+    mockFindMany.mockResolvedValue([
+      {
+        ...row('fallback', freshDate, 'home'),
+        predictedHomeScore: 3,
+        predictedAwayScore: 0,
+        homeTeam: 'Liverpool',
+        awayTeam: 'Real Madrid',
+      },
+      {
+        ...row('exact', freshDate, 'home'),
+        predictedHomeScore: 4,
+        predictedAwayScore: 1,
+        homeTeam: 'Liverpool',
+        awayTeam: 'Real Madrid',
+      },
+      {
+        ...row('wrong', freshDate, 'away'),
+        predictedHomeScore: 0,
+        predictedAwayScore: 2,
+        homeTeam: 'Liverpool',
+        awayTeam: 'Real Madrid',
+      },
+    ]);
+    const outcomes: Array<{ id: string; isCorrect: boolean }> = [];
+    const xpActions: Array<{ id: string; action: string }> = [];
+    mockTransaction.mockImplementation(async (fn: (tx: any) => Promise<boolean>) =>
+      fn({
+        prediction: {
+          updateMany: jest.fn(async ({ where, data }: any) => {
+            outcomes.push({ id: where.id, isCorrect: data.isCorrect });
+            return { count: 1 };
+          }),
+        },
+        user: {
+          update: jest.fn(),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ xp: 0, level: 1 }),
+        },
+        coinTransaction: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() },
+        xpTransaction: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          create: jest.fn(async ({ data }: any) => {
+            xpActions.push({ id: data.metadata.predictionId, action: data.action });
+          }),
+        },
+      }),
+    );
+
+    const r = await PredictionResolverService.resolveMatchPredictions(99, { source: 'prediction-watcher' });
+    expect(r.outcome).toBe('SETTLE_COMPLETE');
+    expect(outcomes).toEqual([
+      { id: 'fallback', isCorrect: true },
+      { id: 'exact', isCorrect: true },
+      { id: 'wrong', isCorrect: false },
+    ]);
+    expect(xpActions).toEqual([
+      { id: 'fallback', action: 'PREDICTION_WINNER' },
+      { id: 'exact', action: 'PREDICTION_EXACT' },
+    ]);
+  });
+});

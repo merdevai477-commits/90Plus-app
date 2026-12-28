@@ -30,6 +30,7 @@ import {
     type KingHistoryStatus,
     type KingMode,
     type KingPeriod,
+    type KingQueryMode,
 } from '../services/king-prediction.service';
 import { cairoDayKey, cairoWeekBounds } from '../services/king-prediction-rules';
 import { resettleMatchPredictions } from '../services/prediction-resettle.service';
@@ -245,6 +246,7 @@ router.post('/', requireAuth, predictionWriteLimiter, async (req: Request, res: 
                 leagueName,
                 dailyLimit: DAILY_PREDICTION_LIMIT,
                 coinsSpent: PREDICTION_COST,
+                replaceOtherMode: req.body?.replaceOtherMode === true,
             });
         } catch (txError: unknown) {
             if (txError instanceof KingPredictionError) {
@@ -897,7 +899,9 @@ router.get('/king/history', requireAuth, async (req: Request, res: Response): Pr
             sendError(req, res, ErrorCode.AUTHENTICATION, 'Unauthorized');
             return;
         }
-        const mode: KingMode = req.query.mode === 'exact' ? 'exact' : 'winner';
+        const rawMode = String(req.query.mode ?? 'all');
+        const mode: KingQueryMode =
+            rawMode === 'exact' || rawMode === 'winner' ? rawMode : 'all';
         const rawStatus = String(req.query.status ?? 'all');
         const status: KingHistoryStatus =
             rawStatus === 'correct' || rawStatus === 'wrong' || rawStatus === 'pending' ? rawStatus : 'all';
@@ -919,8 +923,8 @@ router.get('/leaderboard', requireAuth, async (req: Request, res: Response): Pro
         const mode = req.query.mode;
         const period = req.query.period;
         if (
-            (mode === 'winner' || mode === 'exact')
-            && (period === 'week' || period === 'all')
+            (mode === 'winner' || mode === 'exact' || mode === 'all')
+            && (period === 'day' || period === 'week' || period === 'all')
         ) {
             const clerkUserId = req.auth?.userId;
             if (!clerkUserId) {
@@ -930,7 +934,7 @@ router.get('/leaderboard', requireAuth, async (req: Request, res: Response): Pro
             const take = Math.min(parseInt(String(req.query.limit ?? '50'), 10) || 50, 50);
             const data = await getKingLeaderboard({
                 clerkUserId,
-                mode: mode as KingMode,
+                mode: mode as KingQueryMode,
                 period: period as KingPeriod,
                 limit: take,
             });

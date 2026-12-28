@@ -76,6 +76,8 @@ interface KingPicksState {
   begin: (matchId: string, pick: KingPick, meta: KingPickMeta, mode?: KingApiMode) => number;
   confirm: (matchId: string, seq: number, mode?: KingApiMode) => void;
   revert: (matchId: string, seq: number, mode?: KingApiMode) => void;
+  /** Removes a pick for a single mode (used when unified popup switches winner ↔ exact). */
+  dropMode: (matchId: string, mode: KingApiMode) => void;
 }
 
 let nextSeq = 0;
@@ -189,6 +191,16 @@ export const useKingPicksStore = create<KingPicksState>()(persist((set) => ({
       if (state.local[id]?.seq !== seq) return state;
       const { [id]: _failed, ...local } = state.local;
       return { local };
+    }),
+
+  dropMode: (matchId, mode) =>
+    set((state) => {
+      const id = kingPickKey(mode, matchId);
+      if (!state.server[id] && !state.local[id]) return state;
+      const { [id]: _s, ...server } = state.server;
+      const { [id]: _l, ...local } = state.local;
+      const { [id]: _d, ...fromDisk } = state.fromDisk;
+      return { server, local, fromDisk };
     }),
 }), {
   name: 'king-picks-v2',

@@ -123,7 +123,7 @@ async function applyWrongToCorrect(
   }
 
   let xp = 0;
-  const xpAction = predictionXpAction(row);
+  const xpAction = predictionXpAction(row, settled);
   const xpKeys = [`prediction:${row.id}`, resettleXpKey(row.id)];
   const awarded = await tx.xpTransaction.findFirst({
     where: { userId: row.userId, idempotencyKey: { in: xpKeys } },
