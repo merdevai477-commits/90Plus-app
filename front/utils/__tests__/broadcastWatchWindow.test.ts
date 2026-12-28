@@ -1,4 +1,7 @@
-import { isBroadcastWatchWindowOpen } from '../broadcastWatchWindow';
+import {
+  isBroadcastWatchWindowOpen,
+  nextBroadcastWatchTransitionMs,
+} from '../broadcastWatchWindow';
 
 const MIN = 60 * 1000;
 
@@ -97,5 +100,44 @@ describe('isBroadcastWatchWindowOpen', () => {
         nowMs: kickoff - 10 * MIN,
       }),
     ).toBe(false);
+  });
+});
+
+describe('nextBroadcastWatchTransitionMs', () => {
+  const kickoff = Date.UTC(2026, 11, 27, 20, 0, 0);
+
+  it('returns null while match is live (zero timers needed)', () => {
+    expect(
+      nextBroadcastWatchTransitionMs({
+        kickoffMs: kickoff,
+        statusShort: '1H',
+        isLive: true,
+        isFinished: false,
+        nowMs: kickoff + 20 * MIN,
+      }),
+    ).toBeNull();
+  });
+
+  it('schedules exact delay until kickoff - 30m when upcoming within 6 hours', () => {
+    const delay = nextBroadcastWatchTransitionMs({
+      kickoffMs: kickoff,
+      statusShort: 'NS',
+      isLive: false,
+      isFinished: false,
+      nowMs: kickoff - 45 * MIN,
+    });
+    expect(delay).toBe(15 * MIN + 250);
+  });
+
+  it('returns null when match finished more than 30m ago', () => {
+    expect(
+      nextBroadcastWatchTransitionMs({
+        kickoffMs: kickoff,
+        statusShort: 'FT',
+        isLive: false,
+        isFinished: true,
+        nowMs: kickoff + 150 * MIN,
+      }),
+    ).toBeNull();
   });
 });

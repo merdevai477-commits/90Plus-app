@@ -156,7 +156,7 @@ router.get('/broadcast-channels/check', async (req: Request, res: Response): Pro
 
         const unique = Array.from(new Set(names)).slice(0, 20);
         const channels = await checkBroadcastChannels(unique);
-        res.set('Cache-Control', 'no-store');
+        res.set('Cache-Control', 'public, max-age=15, stale-while-revalidate=30');
         res.json({
             status: 'SUCCESS',
             data: { channels },

@@ -48,6 +48,16 @@ export function renderChannelRedirectHtml(opts: {
   const safeHref = escapeHtml(opts.targetUrl);
   const targetJson = safeJsonForScript(opts.targetUrl);
   const bannerHtml = renderBannerBlock(opts.banner);
+  const needsAdSenseHead = Boolean(
+    opts.banner?.enabled &&
+      opts.banner.mode === 'code' &&
+      opts.banner.htmlCode &&
+      /adsbygoogle/i.test(opts.banner.htmlCode) &&
+      !/pagead2\.googlesyndication\.com\/pagead\/js\/adsbygoogle\.js/i.test(opts.banner.htmlCode),
+  );
+  const adSenseHeadTag = needsAdSenseHead
+    ? '<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9975521818019509" crossorigin="anonymous"></script>'
+    : '';
 
   return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -57,11 +67,12 @@ export function renderChannelRedirectHtml(opts: {
   <meta name="robots" content="noindex,nofollow" />
   <meta name="theme-color" content="#0b0816" />
   <title>90Plus — جاري التحويل</title>
-  <link rel="icon" type="image/png" href="/90plus-logo-512.png" />
+  <link rel="icon" type="image/jpeg" href="/90Plus-oauth-256.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet" />
-  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-9975521818019509" crossorigin="anonymous"></script>
+  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&display=swap" rel="stylesheet" /></noscript>
+  ${adSenseHeadTag}
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -83,13 +94,12 @@ export function renderChannelRedirectHtml(opts: {
     }
     .card {
       width: 100%;
-      background: rgba(20, 14, 38, 0.88);
+      background: rgba(20, 14, 38, 0.96);
       border: 1px solid rgba(168, 85, 247, 0.28);
       border-radius: 28px;
       padding: 28px 22px 24px;
       text-align: center;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 40px rgba(106, 43, 217, 0.18);
-      backdrop-filter: blur(12px);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), 0 0 32px rgba(106, 43, 217, 0.16);
     }
     .banner-wrap {
       width: 100%;
@@ -185,6 +195,7 @@ export function renderChannelRedirectHtml(opts: {
       stroke-dasharray: 339.292;
       stroke-dashoffset: 0;
       transition: stroke-dashoffset 0.9s linear;
+      will-change: stroke-dashoffset;
     }
     .count {
       font-size: 48px;
@@ -234,7 +245,7 @@ export function renderChannelRedirectHtml(opts: {
   <div class="page-stack">
     <main class="card">
       <div class="brand">
-        <img src="/90plus-logo-512.png" alt="90Plus" />
+        <img src="/90Plus-oauth-256.jpg" alt="90Plus" width="34" height="34" decoding="async" />
         <span>90PLUS</span>
       </div>
       <div>

@@ -31,7 +31,10 @@ import {
   checkSingleBroadcastChannel,
   type BroadcastChannelCheck,
 } from '../../services/broadcastChannels.service';
-import { isBroadcastWatchWindowOpen } from '../../utils/broadcastWatchWindow';
+import {
+  isBroadcastWatchWindowOpen,
+  nextBroadcastWatchTransitionMs,
+} from '../../utils/broadcastWatchWindow';
 
 const STADIUM_PLACEHOLDER = require('../../assets/images/splash/splash-logo-v3.png');
 
@@ -184,7 +187,7 @@ function IconBox({ source, isDark }: { source: ImageSourcePropType; isDark: bool
   );
 }
 
-function PulsingChannelButton({
+const PulsingChannelButton = React.memo(function PulsingChannelButton({
   channelName,
   isBusy,
   isDark,
@@ -199,44 +202,59 @@ function PulsingChannelButton({
   const rippleAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const glowLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(glowAnim, {
-          toValue: 1,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(glowAnim, {
-          toValue: 0,
-          duration: 1200,
-          easing: Easing.inOut(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ]),
-    );
+    const startLoops = () => {
+      const glowLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(glowAnim, {
+            toValue: 1,
+            duration: 1200,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(glowAnim, {
+            toValue: 0,
+            duration: 1200,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ]),
+      );
 
-    const rippleLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(rippleAnim, {
-          toValue: 1,
-          duration: 1400,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(rippleAnim, {
-          toValue: 0,
-          duration: 0,
-          useNativeDriver: true,
-        }),
-      ]),
-    );
+      const rippleLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(rippleAnim, {
+            toValue: 1,
+            duration: 1400,
+            easing: Easing.out(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(rippleAnim, {
+            toValue: 0,
+            duration: 0,
+            useNativeDriver: true,
+          }),
+        ]),
+      );
 
-    glowLoop.start();
-    rippleLoop.start();
+      glowLoop.start();
+      rippleLoop.start();
+      return () => {
+        glowLoop.stop();
+        rippleLoop.stop();
+      };
+    };
+
+    let stop = startLoops();
+    const sub = AppState.addEventListener('change', (nextState) => {
+      stop();
+      if (nextState === 'active') {
+        stop = startLoops();
+      }
+    });
+
     return () => {
-      glowLoop.stop();
-      rippleLoop.stop();
+      stop();
+      sub.remove();
     };
   }, [glowAnim, rippleAnim]);
 
@@ -258,52 +276,54 @@ function PulsingChannelButton({
   });
 
   return (
-    <Animated.View style={[styles.channelGlowWrap, { transform: [{ scale: buttonScale }] }]}>
-      <Pressable
-        onPress={onPress}
-        disabled={isBusy}
-        accessibilityRole="button"
-        accessibilityLabel={channelName}
-        style={({ pressed }) => [
-          styles.channelButtonOuter,
-          { opacity: pressed || isBusy ? 0.78 : 1 },
-        ]}
-      >
-        <LinearGradient
-          colors={isDark ? ['#7C3AED', '#5B21B6'] : ['#7C3AED', '#6A2BD9']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.channelButton}
+    <View style={styles.channelGlowWrap}>
+      <Animated.View style={{ transform: [{ scale: buttonScale }] }}>
+        <Pressable
+          onPress={onPress}
+          disabled={isBusy}
+          accessibilityRole="button"
+          accessibilityLabel={channelName}
+          style={({ pressed }) => [
+            styles.channelButtonOuter,
+            { opacity: pressed || isBusy ? 0.78 : 1 },
+          ]}
         >
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.channelShimmer, { opacity: shimmerOpacity }]}
-          />
-          {isBusy ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
-          ) : (
-            <MaterialCommunityIcons name="open-in-new" size={13} color="#FFFFFF" />
-          )}
-          <Text style={styles.channelButtonText} numberOfLines={2}>
-            {channelName}
-          </Text>
-          <View style={styles.liveDotWrap}>
+          <LinearGradient
+            colors={isDark ? ['#7C3AED', '#5B21B6'] : ['#7C3AED', '#6A2BD9']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.channelButton}
+          >
             <Animated.View
-              style={[
-                styles.liveDotHalo,
-                {
-                  opacity: rippleOpacity,
-                  transform: [{ scale: rippleScale }],
-                },
-              ]}
+              pointerEvents="none"
+              style={[styles.channelShimmer, { opacity: shimmerOpacity }]}
             />
-            <View style={styles.liveDotCore} />
-          </View>
-        </LinearGradient>
-      </Pressable>
-    </Animated.View>
+            {isBusy ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <MaterialCommunityIcons name="open-in-new" size={13} color="#FFFFFF" />
+            )}
+            <Text style={styles.channelButtonText} numberOfLines={2}>
+              {channelName}
+            </Text>
+            <View style={styles.liveDotWrap}>
+              <Animated.View
+                style={[
+                  styles.liveDotHalo,
+                  {
+                    opacity: rippleOpacity,
+                    transform: [{ scale: rippleScale }],
+                  },
+                ]}
+              />
+              <View style={styles.liveDotCore} />
+            </View>
+          </LinearGradient>
+        </Pressable>
+      </Animated.View>
+    </View>
   );
-}
+});
 
 function FactTile({
   item,
@@ -501,13 +521,6 @@ export function MatchKickoffHighlights({
     }
   }, [isMatchLive, isMatchFinished]);
 
-  useEffect(() => {
-    if (!broadcastChannels.length) return;
-    setNowMs(Date.now());
-    const interval = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(interval);
-  }, [broadcastKey]);
-
   const watchWindowOpen = isBroadcastWatchWindowOpen({
     kickoffMs,
     statusShort: matchStatusShort,
@@ -516,6 +529,21 @@ export function MatchKickoffHighlights({
     observedFinishedAtMs: observedFinishedAtRef.current,
     nowMs,
   });
+
+  useEffect(() => {
+    if (!broadcastChannels.length) return;
+    const delay = nextBroadcastWatchTransitionMs({
+      kickoffMs,
+      statusShort: matchStatusShort,
+      isLive: isMatchLive,
+      isFinished: isMatchFinished,
+      observedFinishedAtMs: observedFinishedAtRef.current,
+      nowMs,
+    });
+    if (delay == null) return;
+    const timer = setTimeout(() => setNowMs(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [broadcastKey, kickoffMs, matchStatusShort, isMatchLive, isMatchFinished, nowMs]);
 
   useEffect(() => {
     if (!broadcastChannels.length || !watchWindowOpen) {

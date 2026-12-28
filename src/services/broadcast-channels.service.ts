@@ -99,6 +99,93 @@ let defaultsSeeded = false;
 let defaultsPromise: Promise<void> | null = null;
 const seenDiscoveredChannels = new Set<string>();
 
+type CachedLinkedChannel = {
+  id: string;
+  name: string;
+  normalizedName: string;
+  url: string;
+};
+
+type ActiveChannelsSnapshot = {
+  byId: Map<string, CachedLinkedChannel>;
+  byNorm: Map<string, CachedLinkedChannel>;
+  byCanonical: Map<string, CachedLinkedChannel>;
+  expiresAt: number;
+};
+
+const ACTIVE_CHANNELS_CACHE_TTL_MS = 30_000;
+const BANNER_CACHE_TTL_MS = 30_000;
+
+let activeChannelsCache: ActiveChannelsSnapshot | null = null;
+let activeChannelsInflight: Promise<ActiveChannelsSnapshot> | null = null;
+
+let bannerCache: { value: RedirectBannerConfig; expiresAt: number } | null = null;
+let bannerInflight: Promise<RedirectBannerConfig> | null = null;
+
+export function invalidateBroadcastChannelsCache(): void {
+  activeChannelsCache = null;
+}
+
+export function invalidateRedirectBannerCache(): void {
+  bannerCache = null;
+}
+
+async function getActiveChannelsSnapshot(): Promise<ActiveChannelsSnapshot> {
+  const now = Date.now();
+  if (activeChannelsCache && activeChannelsCache.expiresAt > now) {
+    return activeChannelsCache;
+  }
+  if (activeChannelsInflight) {
+    return activeChannelsInflight;
+  }
+
+  activeChannelsInflight = (async () => {
+    const rows = await prisma.broadcastChannelLink.findMany({
+      where: { url: { not: null } },
+      select: {
+        id: true,
+        name: true,
+        normalizedName: true,
+        url: true,
+      },
+    });
+
+    const byId = new Map<string, CachedLinkedChannel>();
+    const byNorm = new Map<string, CachedLinkedChannel>();
+    const byCanonical = new Map<string, CachedLinkedChannel>();
+
+    for (const row of rows) {
+      const trimmedUrl = (row.url ?? '').trim();
+      if (!/^https?:\/\//i.test(trimmedUrl)) continue;
+      const entry: CachedLinkedChannel = {
+        id: row.id,
+        name: row.name,
+        normalizedName: row.normalizedName,
+        url: trimmedUrl,
+      };
+      byId.set(entry.id, entry);
+      byNorm.set(entry.normalizedName, entry);
+      const canon = canonicalChannelKey(entry.normalizedName);
+      if (canon && !byCanonical.has(canon)) {
+        byCanonical.set(canon, entry);
+      }
+    }
+
+    const snapshot: ActiveChannelsSnapshot = {
+      byId,
+      byNorm,
+      byCanonical,
+      expiresAt: Date.now() + ACTIVE_CHANNELS_CACHE_TTL_MS,
+    };
+    activeChannelsCache = snapshot;
+    return snapshot;
+  })().finally(() => {
+    activeChannelsInflight = null;
+  });
+
+  return activeChannelsInflight;
+}
+
 export async function ensureDefaultBroadcastChannels(): Promise<void> {
   if (defaultsSeeded) return;
   if (defaultsPromise) return defaultsPromise;
@@ -212,6 +299,7 @@ export async function upsertBroadcastChannel(nameRaw: unknown, urlRaw?: unknown)
     },
   });
   seenDiscoveredChannels.add(normalizedName);
+  invalidateBroadcastChannelsCache();
   return row;
 }
 
@@ -221,7 +309,7 @@ export async function updateBroadcastChannelUrl(id: string, urlRaw: unknown) {
     throw new BroadcastChannelError(404, 'القناة غير موجودة');
   }
   const url = validateChannelUrl(urlRaw);
-  return prisma.broadcastChannelLink.update({
+  const updated = await prisma.broadcastChannelLink.update({
     where: { id },
     data: { url },
     select: {
@@ -234,6 +322,8 @@ export async function updateBroadcastChannelUrl(id: string, urlRaw: unknown) {
       updatedAt: true,
     },
   });
+  invalidateBroadcastChannelsCache();
+  return updated;
 }
 
 export async function deleteBroadcastChannel(id: string): Promise<void> {
@@ -243,6 +333,7 @@ export async function deleteBroadcastChannel(id: string): Promise<void> {
   }
   await prisma.broadcastChannelLink.delete({ where: { id } });
   seenDiscoveredChannels.delete(existing.normalizedName);
+  invalidateBroadcastChannelsCache();
 }
 
 export type ChannelCheckResult = {
@@ -268,28 +359,7 @@ export async function checkBroadcastChannels(
 
   if (uniqueNormalized.size === 0) return result;
 
-  const rows = await prisma.broadcastChannelLink.findMany({
-    where: {
-      url: { not: null },
-    },
-    select: {
-      id: true,
-      normalizedName: true,
-      url: true,
-    },
-  });
-
-  const byNorm = new Map<string, { id: string; url: string }>();
-  const byCanonical = new Map<string, { id: string; url: string }>();
-  for (const row of rows) {
-    const trimmedUrl = (row.url ?? '').trim();
-    if (!/^https?:\/\//i.test(trimmedUrl)) continue;
-    byNorm.set(row.normalizedName, { id: row.id, url: trimmedUrl });
-    const canon = canonicalChannelKey(row.normalizedName);
-    if (canon && !byCanonical.has(canon)) {
-      byCanonical.set(canon, { id: row.id, url: trimmedUrl });
-    }
-  }
+  const { byNorm, byCanonical } = await getActiveChannelsSnapshot();
 
   for (const { original, normalized } of normalizedPairs) {
     const match = byNorm.get(normalized) ?? byCanonical.get(canonicalChannelKey(normalized));
@@ -310,24 +380,20 @@ export async function resolveBroadcastChannelForRedirect(opts: {
 }): Promise<{ id: string; name: string; url: string } | null> {
   const id = (opts.id ?? '').trim();
   const name = (opts.name ?? '').trim();
+  if (!id && !name) return null;
 
-  let row: { id: string; name: string; url: string | null } | null = null;
+  const { byId, byNorm, byCanonical } = await getActiveChannelsSnapshot();
+
+  let match: CachedLinkedChannel | undefined;
   if (id) {
-    row = await prisma.broadcastChannelLink.findUnique({
-      where: { id },
-      select: { id: true, name: true, url: true },
-    });
+    match = byId.get(id);
   } else if (name) {
-    row = await prisma.broadcastChannelLink.findUnique({
-      where: { normalizedName: normalizeChannelName(name) },
-      select: { id: true, name: true, url: true },
-    });
+    const norm = normalizeChannelName(name);
+    match = byNorm.get(norm) ?? byCanonical.get(canonicalChannelKey(norm));
   }
 
-  if (!row || !row.url) return null;
-  const trimmed = row.url.trim();
-  if (!/^https?:\/\//i.test(trimmed)) return null;
-  return { id: row.id, name: row.name, url: trimmed };
+  if (!match) return null;
+  return { id: match.id, name: match.name, url: match.url };
 }
 
 export type RedirectBannerMode = 'code' | 'image';
@@ -351,23 +417,40 @@ const DEFAULT_BANNER_CONFIG: RedirectBannerConfig = {
 };
 
 export async function getRedirectBannerConfig(): Promise<RedirectBannerConfig> {
-  try {
-    const row = await prisma.channelRedirectBanner.findUnique({
-      where: { id: 'default' },
-    });
-    if (!row) return { ...DEFAULT_BANNER_CONFIG };
-    return {
-      enabled: Boolean(row.enabled),
-      mode: row.mode === 'image' ? 'image' : 'code',
-      htmlCode: row.htmlCode ?? '',
-      imageUrl: row.imageUrl ?? '',
-      clickUrl: row.clickUrl ?? '',
-      updatedAt: row.updatedAt ? row.updatedAt.toISOString() : null,
-    };
-  } catch (err) {
-    logger.warn('[BroadcastChannels] Failed to load redirect banner config:', err);
-    return { ...DEFAULT_BANNER_CONFIG };
+  const now = Date.now();
+  if (bannerCache && bannerCache.expiresAt > now) {
+    return bannerCache.value;
   }
+  if (bannerInflight) {
+    return bannerInflight;
+  }
+
+  bannerInflight = (async () => {
+    try {
+      const row = await prisma.channelRedirectBanner.findUnique({
+        where: { id: 'default' },
+      });
+      const value: RedirectBannerConfig = !row
+        ? { ...DEFAULT_BANNER_CONFIG }
+        : {
+            enabled: Boolean(row.enabled),
+            mode: row.mode === 'image' ? 'image' : 'code',
+            htmlCode: row.htmlCode ?? '',
+            imageUrl: row.imageUrl ?? '',
+            clickUrl: row.clickUrl ?? '',
+            updatedAt: row.updatedAt ? row.updatedAt.toISOString() : null,
+          };
+      bannerCache = { value, expiresAt: Date.now() + BANNER_CACHE_TTL_MS };
+      return value;
+    } catch (err) {
+      logger.warn('[BroadcastChannels] Failed to load redirect banner config:', err);
+      return { ...DEFAULT_BANNER_CONFIG };
+    }
+  })().finally(() => {
+    bannerInflight = null;
+  });
+
+  return bannerInflight;
 }
 
 export async function saveRedirectBannerConfig(input: {
@@ -414,7 +497,7 @@ export async function saveRedirectBannerConfig(input: {
     },
   });
 
-  return {
+  const saved: RedirectBannerConfig = {
     enabled: Boolean(row.enabled),
     mode: row.mode === 'image' ? 'image' : 'code',
     htmlCode: row.htmlCode ?? '',
@@ -422,4 +505,6 @@ export async function saveRedirectBannerConfig(input: {
     clickUrl: row.clickUrl ?? '',
     updatedAt: row.updatedAt.toISOString(),
   };
+  bannerCache = { value: saved, expiresAt: Date.now() + BANNER_CACHE_TTL_MS };
+  return saved;
 }
