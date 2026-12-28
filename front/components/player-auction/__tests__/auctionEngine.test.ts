@@ -18,12 +18,27 @@ import {
 import { INITIAL_BUDGET, SQUAD_TARGET_SIZE, type AuctionPlayer } from '../auctionTypes';
 
 describe('auctionEngine', () => {
-  it('loads a 22-player pool even when fixture lineups are empty', async () => {
+  it('loads a 22-player pool ordered from GK to LW for the 11 primary rounds', async () => {
     const pool = await loadAuctionPlayerPool('999');
     expect(pool).toHaveLength(22);
+    expect(pool.slice(0, 11).map((p) => p.position)).toEqual([
+      'GK',
+      'RB',
+      'LB',
+      'CB',
+      'CB',
+      'CM',
+      'CM',
+      'CM',
+      'ST',
+      'RW',
+      'LW',
+    ]);
   });
 
-  it('computes opponent bid within budget and folds when bid exceeds cap', () => {
+  it('computes opponent bid within 100M budget and folds when bid exceeds cap', () => {
+    expect(INITIAL_BUDGET).toBe(100_000_000);
+
     const player: AuctionPlayer = {
       id: 'p-17',
       name: 'Kylian Mbappe',
@@ -32,22 +47,22 @@ describe('auctionEngine', () => {
       position: 'ST',
       group: 'FWD',
       rating: 94,
-      basePrice: 55_000,
+      basePrice: 11_000_000,
       photo: null,
     };
 
     const opening = computeOpponentBid({
       player,
-      currentBid: 55_000,
+      currentBid: 11_000_000,
       currentBidder: null,
       opponentBudget: INITIAL_BUDGET,
       opponentSquadSize: 0,
     });
-    expect(opening).toBe(55_000);
+    expect(opening).toBe(11_000_000);
 
     const tooExpensive = computeOpponentBid({
       player,
-      currentBid: 480_000,
+      currentBid: 96_000_000,
       currentBidder: 'user',
       opponentBudget: INITIAL_BUDGET,
       opponentSquadSize: 0,

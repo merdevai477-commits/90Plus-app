@@ -14,28 +14,28 @@ import {
 } from './auctionTypes';
 
 const FALLBACK_PLAYERS: AuctionPlayer[] = [
-  { id: 'p-1', name: 'Thibaut Courtois', nameAr: 'كورتوا', number: 1, position: 'GK', group: 'GK', rating: 90, basePrice: 25_000, photo: 'https://media.api-sports.io/football/players/730.png' },
-  { id: 'p-2', name: 'Marc-Andre ter Stegen', nameAr: 'شتيغن', number: 1, position: 'GK', group: 'GK', rating: 88, basePrice: 22_000, photo: 'https://media.api-sports.io/football/players/127.png' },
-  { id: 'p-3', name: 'Dani Carvajal', nameAr: 'كارفخال', number: 2, position: 'RB', group: 'DEF', rating: 86, basePrice: 28_000, photo: 'https://media.api-sports.io/football/players/733.png' },
-  { id: 'p-4', name: 'Eder Militao', nameAr: 'أيدير ميليتاو', number: 3, position: 'CB', group: 'DEF', rating: 87, basePrice: 32_000, photo: 'https://media.api-sports.io/football/players/372.png' },
-  { id: 'p-5', name: 'Antonio Rudiger', nameAr: 'روديغر', number: 22, position: 'CB', group: 'DEF', rating: 88, basePrice: 34_000, photo: 'https://media.api-sports.io/football/players/2285.png' },
-  { id: 'p-6', name: 'Ronald Araujo', nameAr: 'أراوخو', number: 4, position: 'CB', group: 'DEF', rating: 86, basePrice: 30_000, photo: 'https://media.api-sports.io/football/players/101814.png' },
-  { id: 'p-7', name: 'Jules Kounde', nameAr: 'كوندي', number: 23, position: 'RB', group: 'DEF', rating: 85, basePrice: 28_000, photo: 'https://media.api-sports.io/football/players/1257.png' },
-  { id: 'p-8', name: 'Alejandro Balde', nameAr: 'بالدي', number: 3, position: 'LB', group: 'DEF', rating: 84, basePrice: 26_000, photo: 'https://media.api-sports.io/football/players/161928.png' },
-  { id: 'p-9', name: 'Ferland Mendy', nameAr: 'ميندي', number: 23, position: 'LB', group: 'DEF', rating: 84, basePrice: 25_000, photo: 'https://media.api-sports.io/football/players/657.png' },
-  { id: 'p-10', name: 'Pau Cubarsi', nameAr: 'كوبارسي', number: 2, position: 'CB', group: 'DEF', rating: 83, basePrice: 24_000, photo: 'https://media.api-sports.io/football/players/396623.png' },
-  { id: 'p-11', name: 'Jude Bellingham', nameAr: 'بيلينجهام', number: 5, position: 'CM', group: 'MID', rating: 91, basePrice: 48_000, photo: 'https://media.api-sports.io/football/players/129718.png' },
-  { id: 'p-12', name: 'Federico Valverde', nameAr: 'فالفيردي', number: 8, position: 'CM', group: 'MID', rating: 89, basePrice: 42_000, photo: 'https://media.api-sports.io/football/players/756.png' },
-  { id: 'p-13', name: 'Pedri', nameAr: 'بيدري', number: 8, position: 'CM', group: 'MID', rating: 89, basePrice: 40_000, photo: 'https://media.api-sports.io/football/players/133609.png' },
-  { id: 'p-14', name: 'Luka Modric', nameAr: 'مودريتش', number: 10, position: 'CM', group: 'MID', rating: 86, basePrice: 30_000, photo: 'https://media.api-sports.io/football/players/754.png' },
-  { id: 'p-15', name: 'Frenkie de Jong', nameAr: 'دي يونغ', number: 21, position: 'CM', group: 'MID', rating: 87, basePrice: 35_000, photo: 'https://media.api-sports.io/football/players/538.png' },
-  { id: 'p-16', name: 'Gavi', nameAr: 'غافي', number: 6, position: 'CM', group: 'MID', rating: 85, basePrice: 32_000, photo: 'https://media.api-sports.io/football/players/296667.png' },
-  { id: 'p-17', name: 'Kylian Mbappe', nameAr: 'مبابي', number: 9, position: 'ST', group: 'FWD', rating: 94, basePrice: 55_000, photo: 'https://media.api-sports.io/football/players/278.png' },
-  { id: 'p-18', name: 'Vinicius Jr', nameAr: 'فينيسيوس', number: 7, position: 'LW', group: 'FWD', rating: 92, basePrice: 50_000, photo: 'https://media.api-sports.io/football/players/762.png' },
-  { id: 'p-19', name: 'Lamine Yamal', nameAr: 'لامين يامال', number: 19, position: 'RW', group: 'FWD', rating: 90, basePrice: 46_000, photo: 'https://media.api-sports.io/football/players/386828.png' },
-  { id: 'p-20', name: 'Robert Lewandowski', nameAr: 'ليفاندوفسكي', number: 9, position: 'ST', group: 'FWD', rating: 89, basePrice: 42_000, photo: 'https://media.api-sports.io/football/players/521.png' },
-  { id: 'p-21', name: 'Rodrygo', nameAr: 'رودريغو', number: 11, position: 'RW', group: 'FWD', rating: 87, basePrice: 38_000, photo: 'https://media.api-sports.io/football/players/10009.png' },
-  { id: 'p-22', name: 'Raphinha', nameAr: 'رافينيا', number: 11, position: 'LW', group: 'FWD', rating: 88, basePrice: 40_000, photo: 'https://media.api-sports.io/football/players/1496.png' },
+  { id: 'p-1', name: 'Thibaut Courtois', nameAr: 'كورتوا', number: 1, position: 'GK', group: 'GK', rating: 90, basePrice: 5_000_000, photo: 'https://media.api-sports.io/football/players/730.png' },
+  { id: 'p-2', name: 'Marc-Andre ter Stegen', nameAr: 'شتيغن', number: 1, position: 'GK', group: 'GK', rating: 88, basePrice: 4_000_000, photo: 'https://media.api-sports.io/football/players/127.png' },
+  { id: 'p-3', name: 'Dani Carvajal', nameAr: 'كارفخال', number: 2, position: 'RB', group: 'DEF', rating: 86, basePrice: 6_000_000, photo: 'https://media.api-sports.io/football/players/733.png' },
+  { id: 'p-4', name: 'Eder Militao', nameAr: 'أيدير ميليتاو', number: 3, position: 'CB', group: 'DEF', rating: 87, basePrice: 6_000_000, photo: 'https://media.api-sports.io/football/players/372.png' },
+  { id: 'p-5', name: 'Antonio Rudiger', nameAr: 'روديغر', number: 22, position: 'CB', group: 'DEF', rating: 88, basePrice: 7_000_000, photo: 'https://media.api-sports.io/football/players/2285.png' },
+  { id: 'p-6', name: 'Ronald Araujo', nameAr: 'أراوخو', number: 4, position: 'CB', group: 'DEF', rating: 86, basePrice: 6_000_000, photo: 'https://media.api-sports.io/football/players/101814.png' },
+  { id: 'p-7', name: 'Jules Kounde', nameAr: 'كوندي', number: 23, position: 'RB', group: 'DEF', rating: 85, basePrice: 6_000_000, photo: 'https://media.api-sports.io/football/players/1257.png' },
+  { id: 'p-8', name: 'Alejandro Balde', nameAr: 'بالدي', number: 3, position: 'LB', group: 'DEF', rating: 84, basePrice: 5_000_000, photo: 'https://media.api-sports.io/football/players/161928.png' },
+  { id: 'p-9', name: 'Ferland Mendy', nameAr: 'ميندي', number: 23, position: 'LB', group: 'DEF', rating: 84, basePrice: 5_000_000, photo: 'https://media.api-sports.io/football/players/657.png' },
+  { id: 'p-10', name: 'Pau Cubarsi', nameAr: 'كوبارسي', number: 2, position: 'CB', group: 'DEF', rating: 83, basePrice: 5_000_000, photo: 'https://media.api-sports.io/football/players/396623.png' },
+  { id: 'p-11', name: 'Jude Bellingham', nameAr: 'بيلينجهام', number: 5, position: 'CM', group: 'MID', rating: 91, basePrice: 10_000_000, photo: 'https://media.api-sports.io/football/players/129718.png' },
+  { id: 'p-12', name: 'Federico Valverde', nameAr: 'فالفيردي', number: 8, position: 'CM', group: 'MID', rating: 89, basePrice: 8_000_000, photo: 'https://media.api-sports.io/football/players/756.png' },
+  { id: 'p-13', name: 'Pedri', nameAr: 'بيدري', number: 8, position: 'CM', group: 'MID', rating: 89, basePrice: 8_000_000, photo: 'https://media.api-sports.io/football/players/133609.png' },
+  { id: 'p-14', name: 'Luka Modric', nameAr: 'مودريتش', number: 10, position: 'CM', group: 'MID', rating: 86, basePrice: 6_000_000, photo: 'https://media.api-sports.io/football/players/754.png' },
+  { id: 'p-15', name: 'Frenkie de Jong', nameAr: 'دي يونغ', number: 21, position: 'CM', group: 'MID', rating: 87, basePrice: 7_000_000, photo: 'https://media.api-sports.io/football/players/538.png' },
+  { id: 'p-16', name: 'Gavi', nameAr: 'غافي', number: 6, position: 'CM', group: 'MID', rating: 85, basePrice: 6_000_000, photo: 'https://media.api-sports.io/football/players/296667.png' },
+  { id: 'p-17', name: 'Kylian Mbappe', nameAr: 'مبابي', number: 9, position: 'ST', group: 'FWD', rating: 94, basePrice: 11_000_000, photo: 'https://media.api-sports.io/football/players/278.png' },
+  { id: 'p-18', name: 'Vinicius Jr', nameAr: 'فينيسيوس', number: 7, position: 'LW', group: 'FWD', rating: 92, basePrice: 10_000_000, photo: 'https://media.api-sports.io/football/players/762.png' },
+  { id: 'p-19', name: 'Lamine Yamal', nameAr: 'لامين يامال', number: 19, position: 'RW', group: 'FWD', rating: 90, basePrice: 9_000_000, photo: 'https://media.api-sports.io/football/players/386828.png' },
+  { id: 'p-20', name: 'Robert Lewandowski', nameAr: 'ليفاندوفسكي', number: 9, position: 'ST', group: 'FWD', rating: 89, basePrice: 8_000_000, photo: 'https://media.api-sports.io/football/players/521.png' },
+  { id: 'p-21', name: 'Rodrygo', nameAr: 'رودريغو', number: 11, position: 'RW', group: 'FWD', rating: 87, basePrice: 8_000_000, photo: 'https://media.api-sports.io/football/players/10009.png' },
+  { id: 'p-22', name: 'Raphinha', nameAr: 'رافينيا', number: 11, position: 'LW', group: 'FWD', rating: 88, basePrice: 8_000_000, photo: 'https://media.api-sports.io/football/players/1496.png' },
 ];
 
 function mapPosToSlot(rawPos?: string | null, index = 0): { position: AuctionPositionSlot; group: AuctionPositionGroup } {
@@ -57,6 +57,55 @@ function shuffle<T>(items: T[]): T[] {
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
+}
+
+export const AUCTION_DRAFT_SEQUENCE: ReadonlyArray<{
+  position: AuctionPositionSlot;
+  group: AuctionPositionGroup;
+}> = [
+  { position: 'GK', group: 'GK' },
+  { position: 'RB', group: 'DEF' },
+  { position: 'LB', group: 'DEF' },
+  { position: 'CB', group: 'DEF' },
+  { position: 'CB', group: 'DEF' },
+  { position: 'CM', group: 'MID' },
+  { position: 'CM', group: 'MID' },
+  { position: 'CM', group: 'MID' },
+  { position: 'ST', group: 'FWD' },
+  { position: 'RW', group: 'FWD' },
+  { position: 'LW', group: 'FWD' },
+];
+
+/**
+ * Orders a match player pool so the 11 primary auction rounds follow the exact
+ * tactical progression: GK -> RB -> LB -> CB -> CB -> CM -> CM -> CM -> ST -> RW -> LW.
+ * Remaining players are appended after index 10 as backup/compensation candidates.
+ */
+export function orderPoolByPositionSequence(players: AuctionPlayer[]): AuctionPlayer[] {
+  const remaining = shuffle([...players]);
+  const primary: AuctionPlayer[] = [];
+
+  for (const slot of AUCTION_DRAFT_SEQUENCE) {
+    // Prefer exact position match (highest rated among matches), else same position group
+    const exactCandidates = remaining.filter((p) => p.position === slot.position);
+    const groupCandidates =
+      exactCandidates.length > 0
+        ? exactCandidates
+        : remaining.filter((p) => p.group === slot.group);
+    const pool = groupCandidates.length > 0 ? groupCandidates : remaining;
+    if (pool.length === 0) break;
+
+    // Pick among the top 2 highest-rated candidates for this slot so stars headline each round
+    const sorted = [...pool].sort((a, b) => b.rating - a.rating);
+    const chosen = sorted[Math.floor(Math.random() * Math.min(2, sorted.length))];
+    const idx = remaining.findIndex((p) => p.id === chosen.id);
+    if (idx >= 0) remaining.splice(idx, 1);
+
+    // Keep the player's authentic real position (never falsely relabel a CB as RB or ST as LW)
+    primary.push(chosen);
+  }
+
+  return [...primary, ...remaining];
 }
 
 /**
@@ -108,7 +157,7 @@ export async function loadAuctionPlayerPool(
           if (!pl?.name) continue;
           const mapped = mapPosToSlot(pl.pos, idx);
           const rating = 78 + ((pl.id ?? idx * 7) % 15);
-          const basePrice = Math.round((rating - 60) * 1_500 / 1_000) * 1_000;
+          const basePrice = Math.round(((rating - 60) * 300_000) / 1_000_000) * 1_000_000;
           collected.push({
             id: `api-${pl.id ?? idx}`,
             name: pl.name,
@@ -117,7 +166,7 @@ export async function loadAuctionPlayerPool(
             position: mapped.position,
             group: mapped.group,
             rating,
-            basePrice: Math.max(15_000, Math.min(55_000, basePrice)),
+            basePrice: Math.max(3_000_000, Math.min(11_000_000, basePrice)),
             photo: pl.id ? `https://media.api-sports.io/football/players/${pl.id}.png` : null,
             teamName,
           });
@@ -130,22 +179,30 @@ export async function loadAuctionPlayerPool(
   }
 
   if (collected.length >= 22) {
-    return shuffle(collected);
+    return orderPoolByPositionSequence(collected);
   }
 
   // If we got real players for this match (even < 22), keep the pool 100% from those teams
   if (collected.length > 0) {
-    return shuffle(collected);
+    return orderPoolByPositionSequence(collected);
   }
 
   // Only when no real match players could be loaded at all, fall back to curated star pool
-  return shuffle([...FALLBACK_PLAYERS]);
+  return orderPoolByPositionSequence([...FALLBACK_PLAYERS]);
 }
 
+const GROUP_QUOTA: Record<AuctionPositionGroup, number> = {
+  GK: 1,
+  DEF: 4,
+  MID: 3,
+  FWD: 3,
+};
+
 /**
- * Decides whether the human-like AI opponent raises the current bid for a player.
- * Adapts to custom room budgets (500K, 100M, 200M, 300M), preserves budget for
- * remaining slots, values stars aggressively, and occasionally bluffs or folds.
+ * Human-like strategic AI bidder:
+ * - Evaluates positional need (fights hard for needed GK/ST/etc., folds if group is full)
+ * - Adapts to budget advantage/deficit vs the user and saves coins for late attackers
+ * - Uses realistic valuation curves, occasional star double-jumps, and natural fold thresholds
  */
 export function computeOpponentBid(params: {
   player: AuctionPlayer;
@@ -153,6 +210,9 @@ export function computeOpponentBid(params: {
   currentBidder: 'user' | 'opponent' | null;
   opponentBudget: number;
   opponentSquadSize: number;
+  opponentSquad?: AuctionPlayer[];
+  userBudget?: number;
+  roundIdx?: number;
   initialBudget?: number;
   minIncrement?: number;
 }): number | null {
@@ -162,6 +222,9 @@ export function computeOpponentBid(params: {
     currentBidder,
     opponentBudget,
     opponentSquadSize,
+    opponentSquad,
+    userBudget,
+    roundIdx = 0,
     initialBudget = INITIAL_BUDGET,
     minIncrement = MIN_BID_INCREMENT,
   } = params;
@@ -169,39 +232,83 @@ export function computeOpponentBid(params: {
   if (currentBidder === 'opponent') return null;
 
   const remainingSlots = Math.max(1, SQUAD_TARGET_SIZE - opponentSquadSize);
-  const reservePerSlot = Math.round(initialBudget * 0.03);
+  // Reserve enough budget for remaining rounds (keep extra powder dry early for late forwards)
+  const reserveFactor = roundIdx < 5 ? 0.045 : 0.03;
+  const reservePerSlot = Math.round(initialBudget * reserveFactor);
   const maxAffordable = opponentBudget - (remainingSlots - 1) * reservePerSlot;
   if (maxAffordable <= 0) return null;
 
   const budgetScale = initialBudget / INITIAL_BUDGET;
   const scaledBase = Math.max(minIncrement, Math.round(player.basePrice * budgetScale));
 
-  // Star players (OVR >= 89) attract more aggressive human-like competition
-  const ratingFactor = Math.max(0.65, (player.rating - 72) / 20);
-  const targetMax = Math.round((scaledBase * (1.2 + ratingFactor * 0.95)) / minIncrement) * minIncrement;
-  const cap = Math.min(maxAffordable, targetMax);
+  // 1. Positional need multiplier
+  let needMultiplier = 1.0;
+  if (opponentSquad) {
+    const ownedInGroup = opponentSquad.filter((p) => p.group === player.group).length;
+    const quota = GROUP_QUOTA[player.group] ?? 3;
+    const needed = quota - ownedInGroup;
+    if (needed <= 0) {
+      needMultiplier = 0.62; // Already filled this line — don't overpay
+    } else if (player.group === 'GK' || player.position === 'ST') {
+      needMultiplier = 1.24; // High priority for starting GK & striker
+    } else if (needed >= 2) {
+      needMultiplier = 1.12;
+    }
+  }
 
-  // Occasionally jump by 2x increment on elite stars like a competitive human bidder
-  const step =
-    currentBidder !== null && player.rating >= 90 && Math.random() < 0.35
-      ? minIncrement * 2
-      : minIncrement;
+  // 2. Star rating & position prestige factor
+  const ratingFactor = Math.max(0.65, (player.rating - 71) / 18);
 
-  const nextBid =
-    currentBidder === null
-      ? scaledBase
-      : currentBid + step;
+  // 3. Budget advantage vs user (pressures user when richer; conserves when poorer)
+  let pressureMultiplier = 1.0;
+  if (typeof userBudget === 'number' && userBudget > 0) {
+    if (opponentBudget > userBudget * 1.18) {
+      pressureMultiplier = 1.14;
+    } else if (opponentBudget < userBudget * 0.78) {
+      pressureMultiplier = 0.88;
+    }
+  }
+
+  // Deterministic per-player taste variance (+/- 8%) so AI feels organic, not robotic
+  const tasteSeed = ((player.rating * 13 + player.number * 7) % 17) / 100 - 0.08;
+  const valuationMultiplier = (1.18 + ratingFactor * 0.95 + tasteSeed) * needMultiplier * pressureMultiplier;
+  const targetMax = Math.round((scaledBase * valuationMultiplier) / minIncrement) * minIncrement;
+
+  // Never spend more than 42% of remaining budget on a single player unless it's the final 2 slots
+  const singlePlayerShareCap =
+    remainingSlots <= 2
+      ? maxAffordable
+      : Math.round((opponentBudget * (player.rating >= 90 ? 0.42 : 0.32)) / minIncrement) * minIncrement;
+
+  const cap = Math.min(maxAffordable, Math.max(scaledBase, Math.min(targetMax, singlePlayerShareCap)));
+
+  // Opening pass probability on lower-rated players (human-like selective bidding)
+  if (currentBidder === null && player.rating <= 81 && needMultiplier <= 1.0 && Math.random() < 0.22) {
+    return null;
+  }
+
+  // Competitive human-like 2x jump on elite stars or early bidding wars
+  const shouldDoubleJump =
+    currentBidder !== null &&
+    ((player.rating >= 89 && Math.random() < 0.38) ||
+      (pressureMultiplier > 1.05 && currentBid < cap * 0.72 && Math.random() < 0.25));
+  const step = shouldDoubleJump ? minIncrement * 2 : minIncrement;
+
+  const nextBid = currentBidder === null ? scaledBase : currentBid + step;
 
   if (nextBid > cap) {
-    // Try single increment if double jump overshot cap
     const singleBid = currentBidder === null ? scaledBase : currentBid + minIncrement;
     if (singleBid <= cap) return singleBid;
     return null;
   }
 
-  // Human-like fold probability when price gets steep
-  if (nextBid > scaledBase * 1.5 && Math.random() < 0.25) {
-    return null;
+  // Smooth human-like fold curve as price nears AI's ceiling
+  const ratio = nextBid / Math.max(1, cap);
+  if (currentBidder !== null && ratio > 0.82) {
+    const foldChance = Math.min(0.45, (ratio - 0.78) * 1.4);
+    if (Math.random() < foldChance) {
+      return null;
+    }
   }
 
   return nextBid;
@@ -217,7 +324,7 @@ export function pickCompensationPlayer(params: {
   remainingPool: AuctionPlayer[];
 }): AuctionPlayer {
   const { wonPlayer, usedIds, remainingPool } = params;
-  // Strictly pick from remainingPool (same match teams) when available
+  // Prefer backup tail (indices beyond the remaining primary draft slots) so we don't steal upcoming headline rounds
   const poolCandidates = remainingPool.filter(
     (p) => !usedIds.has(p.id) && p.id !== wonPlayer.id,
   );
@@ -228,24 +335,29 @@ export function pickCompensationPlayer(params: {
 
   // 1. Strictly match the same position group (e.g. GK -> GK, DEF -> DEF, MID -> MID, FWD -> FWD)
   const sameGroup = allCandidates.filter((p) => p.group === wonPlayer.group);
-  const sameGroupLower = sameGroup.filter((p) => p.rating < wonPlayer.rating);
-  const lowerRated = allCandidates.filter((p) => p.rating < wonPlayer.rating);
+  const sameGroupLower = sameGroup
+    .filter((p) => p.rating < wonPlayer.rating)
+    .sort((a, b) => a.rating - b.rating);
+  const lowerRated = allCandidates
+    .filter((p) => p.rating < wonPlayer.rating)
+    .sort((a, b) => a.rating - b.rating);
   const bucket =
     sameGroupLower.length > 0
       ? sameGroupLower
       : sameGroup.length > 0
-        ? sameGroup
+        ? [...sameGroup].sort((a, b) => a.rating - b.rating)
         : lowerRated.length > 0
           ? lowerRated
           : allCandidates;
 
   if (bucket.length > 0) {
-    const picked = bucket[Math.floor(Math.random() * bucket.length)];
+    // Pick from the lower-rated end of the bucket so upcoming star rounds remain intact
+    const picked = bucket[Math.floor(Math.random() * Math.min(2, bucket.length))];
     const lowerRating = Math.max(72, Math.min(picked.rating, wonPlayer.rating - 4));
     return {
       ...picked,
       rating: lowerRating,
-      basePrice: Math.max(10_000, Math.round(picked.basePrice * 0.65)),
+      basePrice: Math.max(2_000_000, Math.round((picked.basePrice * 0.65) / 1_000_000) * 1_000_000),
     };
   }
 
@@ -258,7 +370,7 @@ export function pickCompensationPlayer(params: {
     position: wonPlayer.position,
     group: wonPlayer.group,
     rating: Math.max(72, wonPlayer.rating - 7),
-    basePrice: 12_000,
+    basePrice: 2_000_000,
     photo: null,
   };
 }
@@ -292,7 +404,7 @@ export function finalizeSquads(
     if (u.length >= SQUAD_TARGET_SIZE && o.length >= SQUAD_TARGET_SIZE) break;
     if (used.has(candidate.id)) continue;
     used.add(candidate.id);
-    const price = Math.min(candidate.basePrice, 20_000);
+    const price = Math.min(candidate.basePrice, 4_000_000);
     if (u.length < SQUAD_TARGET_SIZE) {
       u.push({ ...candidate, paidPrice: Math.min(uBud, price), wonBy: 'user' });
       uBud = Math.max(0, uBud - price);

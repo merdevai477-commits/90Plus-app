@@ -49,6 +49,7 @@ export interface AuctionPlayerDTO {
   rating: number;
   basePrice: number;
   photo: string | null;
+  photoCutout?: string | null;
   teamId: number;
   teamName: string;
 }
@@ -210,18 +211,135 @@ export async function getTodayAuctionMatches(lang: AuctionLang = 'ar'): Promise<
   return top10;
 }
 
-function mapPosition(
+function mapRealPosition(
+  rawPosition: string | null | undefined,
   group: SquadPositionGroup,
-  index: number,
 ): { position: AuctionSlot; group: AuctionGroup } {
-  if (group === 'goalkeeper') return { position: 'GK', group: 'GK' };
-  if (group === 'defender') {
-    const slots: AuctionSlot[] = ['LB', 'CB', 'CB', 'RB'];
-    return { position: slots[index % slots.length], group: 'DEF' };
+  const text = (rawPosition ?? '').trim().toLowerCase();
+
+  // Goalkeeper
+  if (
+    group === 'goalkeeper' ||
+    text.includes('goalkeeper') ||
+    text === 'gk' ||
+    text.includes('حارس')
+  ) {
+    return { position: 'GK', group: 'GK' };
   }
-  if (group === 'midfielder') return { position: 'CM', group: 'MID' };
-  const fwdSlots: AuctionSlot[] = ['LW', 'ST', 'RW'];
-  return { position: fwdSlots[index % fwdSlots.length], group: 'FWD' };
+
+  // Right Back / Right Wing-Back
+  if (
+    text === 'rb' ||
+    text === 'rwb' ||
+    text.includes('right back') ||
+    text.includes('right-back') ||
+    text.includes('right wing-back') ||
+    text.includes('right wingback') ||
+    text.includes('ظهير أيمن') ||
+    text.includes('ظهير ايمن') ||
+    text.includes('مدافع أيمن') ||
+    text.includes('مدافع ايمن') ||
+    text.includes('دفاع أيمن') ||
+    (group === 'defender' && (text.includes('right') || text.includes('أيمن') || text.includes('ايمن')))
+  ) {
+    return { position: 'RB', group: 'DEF' };
+  }
+
+  // Left Back / Left Wing-Back
+  if (
+    text === 'lb' ||
+    text === 'lwb' ||
+    text.includes('left back') ||
+    text.includes('left-back') ||
+    text.includes('left wing-back') ||
+    text.includes('left wingback') ||
+    text.includes('ظهير أيسر') ||
+    text.includes('ظهير ايسر') ||
+    text.includes('مدافع أيسر') ||
+    text.includes('مدافع ايسر') ||
+    text.includes('دفاع أيسر') ||
+    (group === 'defender' && (text.includes('left') || text.includes('أيسر') || text.includes('ايسر')))
+  ) {
+    return { position: 'LB', group: 'DEF' };
+  }
+
+  // Center Back / Generic Defender (NEVER randomly mislabel a CB as RB/LB!)
+  if (
+    group === 'defender' ||
+    text === 'cb' ||
+    text.includes('center back') ||
+    text.includes('centre back') ||
+    text.includes('central def') ||
+    text.includes('defender') ||
+    text.includes('قلب دفاع') ||
+    text.includes('مدافع') ||
+    text.includes('دفاع')
+  ) {
+    return { position: 'CB', group: 'DEF' };
+  }
+
+  // Right Winger / Right Forward
+  if (
+    text === 'rw' ||
+    text === 'rm' ||
+    text.includes('right wing') ||
+    text.includes('right-wing') ||
+    text.includes('right forward') ||
+    text.includes('right attack') ||
+    text.includes('جناح أيمن') ||
+    text.includes('جناح ايمن') ||
+    text.includes('مهاجم أيمن') ||
+    text.includes('مهاجم ايمن') ||
+    (group === 'forward' && (text.includes('right') || text.includes('أيمن') || text.includes('ايمن')))
+  ) {
+    return { position: 'RW', group: 'FWD' };
+  }
+
+  // Left Winger / Left Forward
+  if (
+    text === 'lw' ||
+    text === 'lm' ||
+    text.includes('left wing') ||
+    text.includes('left-wing') ||
+    text.includes('left forward') ||
+    text.includes('left attack') ||
+    text.includes('جناح أيسر') ||
+    text.includes('جناح ايسر') ||
+    text.includes('مهاجم أيسر') ||
+    text.includes('مهاجم ايسر') ||
+    (group === 'forward' && (text.includes('left') || text.includes('أيسر') || text.includes('ايسر')))
+  ) {
+    return { position: 'LW', group: 'FWD' };
+  }
+
+  // Striker / Center Forward
+  if (
+    group === 'forward' ||
+    text === 'st' ||
+    text === 'cf' ||
+    text.includes('striker') ||
+    text.includes('forward') ||
+    text.includes('مهاجم') ||
+    text.includes('رأس حربة') ||
+    text.includes('راس حربة') ||
+    text.includes('هجوم')
+  ) {
+    return { position: 'ST', group: 'FWD' };
+  }
+
+  // Midfielder (CM / CDM / CAM)
+  return { position: 'CM', group: 'MID' };
+}
+
+function buildAthleteCutoutUrl(athleteId: number, existingPhoto?: string | null): string | null {
+  if (!Number.isFinite(athleteId) || athleteId <= 0) return null;
+  const versionMatch = existingPhoto ? /\/v(\d+)\/Athletes\//.exec(existingPhoto) : null;
+  const versionSegment = versionMatch && Number(versionMatch[1]) > 0 ? `v${versionMatch[1]}/` : '';
+  return (
+    `https://imagecache.365scores.com/image/upload/` +
+    `e_background_removal,f_png,w_500,h_500,c_limit,q_auto:eco,dpr_2/` +
+    `${versionSegment}Athletes/${athleteId}`
+  );
 }
 
 function pickBalancedEleven(
@@ -252,11 +370,11 @@ function pickBalancedEleven(
   }
 
   return picked.slice(0, 18).map((p, idx) => {
-    const mapped = mapPosition(p.positionGroup, idx);
+    const mapped = mapRealPosition(p.position, p.positionGroup);
     // Deterministic realistic rating (78 - 93) seeded from athleteId + position prominence
     const seed = (p.athleteId * 31 + idx * 17) % 14;
     const rating = Math.min(94, Math.max(77, 79 + seed));
-    const basePrice = Math.round(((rating - 62) * 1_650) / 1_000) * 1_000;
+    const basePrice = Math.round(((rating - 62) * 330_000) / 1_000_000) * 1_000_000;
 
     return {
       id: `365-${p.athleteId}`,
@@ -266,12 +384,49 @@ function pickBalancedEleven(
       position: mapped.position,
       group: mapped.group,
       rating,
-      basePrice: Math.max(18_000, Math.min(55_000, basePrice)),
+      basePrice: Math.max(4_000_000, Math.min(11_000_000, basePrice)),
       photo: p.photo || null,
+      photoCutout: buildAthleteCutoutUrl(p.athleteId, p.photo),
       teamId,
       teamName,
     };
   });
+}
+
+const BACKEND_DRAFT_SEQUENCE: ReadonlyArray<{ position: AuctionSlot; group: AuctionGroup }> = [
+  { position: 'GK', group: 'GK' },
+  { position: 'RB', group: 'DEF' },
+  { position: 'LB', group: 'DEF' },
+  { position: 'CB', group: 'DEF' },
+  { position: 'CB', group: 'DEF' },
+  { position: 'CM', group: 'MID' },
+  { position: 'CM', group: 'MID' },
+  { position: 'CM', group: 'MID' },
+  { position: 'ST', group: 'FWD' },
+  { position: 'RW', group: 'FWD' },
+  { position: 'LW', group: 'FWD' },
+];
+
+function orderPlayersForDraftSequence(players: AuctionPlayerDTO[]): AuctionPlayerDTO[] {
+  const remaining = [...players];
+  const primary: AuctionPlayerDTO[] = [];
+
+  for (const slot of BACKEND_DRAFT_SEQUENCE) {
+    const exact = remaining.filter((p) => p.position === slot.position);
+    const group = exact.length > 0 ? exact : remaining.filter((p) => p.group === slot.group);
+    const pool = group.length > 0 ? group : remaining;
+    if (pool.length === 0) break;
+
+    const sorted = [...pool].sort((a, b) => b.rating - a.rating);
+    const chosen = sorted[0];
+    const idx = remaining.findIndex((p) => p.id === chosen.id);
+    if (idx >= 0) remaining.splice(idx, 1);
+
+    // Preserve the player's authentic real position (never falsely relabel a CB as RB!)
+    primary.push(chosen);
+  }
+
+  return [...primary, ...remaining];
 }
 
 /**
@@ -305,7 +460,7 @@ export async function getAuctionMatchPlayers(params: {
 
   if (!homeTeamId && !awayTeamId) return [];
 
-  const cacheKey = `auction:players:v2:${homeTeamId}:${awayTeamId}:${lang}`;
+  const cacheKey = `auction:players:v6:${homeTeamId}:${awayTeamId}:${lang}`;
   const cached = await redisCacheService.get<AuctionPlayerDTO[]>(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -321,7 +476,7 @@ export async function getAuctionMatchPlayers(params: {
     ? pickBalancedEleven(awaySquadRes.data.players, awayTeamId, awayName)
     : [];
 
-  const combined = [...homePlayers, ...awayPlayers];
+  const combined = orderPlayersForDraftSequence([...homePlayers, ...awayPlayers]);
   if (combined.length > 0) {
     await redisCacheService.set(cacheKey, combined, 30 * 60 * 1000);
   }
@@ -365,7 +520,7 @@ function buildDeterministicAnalysis(params: {
         ? `حسم فريقك المواجهة بنتيجة ${userScore} - ${opponentScore} بفضل التفوق في جودة اللاعبين والتوازن بين الخطوط الثلاثة واستغلال الفرص الحاسمة.`
         : `انتهت المواجهة لصالح المنافس (${opponentScore} - ${userScore}) بعد تفوقه في الاستحواذ والفعالية الهجومية رغم المحاولات القوية من تشكيلتك.`,
       userStrength:
-        userBudget >= 80_000
+        userBudget >= 15_000_000
           ? 'إدارة ذكية للميزانية مع الحفاظ على توازن قوي في خط الهجوم والوسط.'
           : 'تشكيلة مرصعة بالنجوم ذات تقييمات عالية صنعت الفارق في اللحظات الحاسمة.',
       userWeakness:
@@ -382,7 +537,7 @@ function buildDeterministicAnalysis(params: {
       ? `Your squad won ${userScore} - ${opponentScore} thanks to superior player quality, balanced lines, and clinical finishing.`
       : `The opponent edged the match ${opponentScore} - ${userScore} with stronger midfield control despite solid spells from your XI.`,
     userStrength:
-      userBudget >= 80_000
+      userBudget >= 15_000_000
         ? 'Smart budget discipline while keeping strong attacking and midfield quality.'
         : 'Star-studded lineup with high-rated match winners in key moments.',
     userWeakness:
@@ -673,6 +828,7 @@ export interface AuctionLeaderboardEntryDTO {
   draws: number;
   losses: number;
   matchesPlayed: number;
+  remainingMatches?: number;
   goalsFor: number;
   goalsAgainst: number;
 }
@@ -748,7 +904,7 @@ async function ensureAuctionTables(): Promise<void> {
   return ensureTablesPromise;
 }
 
-export const MAX_DAILY_AUCTION_PLAYS = 10;
+export const MAX_DAILY_AUCTION_PLAYS = 30;
 
 export async function getDailyAuctionUsageServer(userId: string): Promise<{
   played: number;
@@ -967,6 +1123,28 @@ export async function getAuctionLeaderboard(
     take: limit,
   });
 
+  const userIdsForToday = new Set(rows.map((r) => r.userId));
+  if (currentUserId && !currentUserId.startsWith('guest-') && currentUserId !== 'local-user') {
+    userIdsForToday.add(currentUserId);
+  }
+
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+  const todayCounts = new Map<string, number>();
+  if (userIdsForToday.size > 0) {
+    const grouped = await prisma.auctionMatchRecord.groupBy({
+      by: ['userId'],
+      where: {
+        userId: { in: Array.from(userIdsForToday) },
+        createdAt: { gte: startOfDay },
+      },
+      _count: { id: true },
+    });
+    for (const g of grouped) {
+      todayCounts.set(g.userId, g._count.id);
+    }
+  }
+
   const entries: AuctionLeaderboardEntryDTO[] = rows.map((row, idx) => ({
     rank: idx + 1,
     userId: row.userId,
@@ -977,6 +1155,7 @@ export async function getAuctionLeaderboard(
     draws: row.draws,
     losses: row.losses,
     matchesPlayed: row.matchesPlayed,
+    remainingMatches: Math.max(0, MAX_DAILY_AUCTION_PLAYS - (todayCounts.get(row.userId) ?? 0)),
     goalsFor: row.goalsFor,
     goalsAgainst: row.goalsAgainst,
   }));
@@ -1010,6 +1189,7 @@ export async function getAuctionLeaderboard(
           draws: myRow.draws,
           losses: myRow.losses,
           matchesPlayed: myRow.matchesPlayed,
+          remainingMatches: Math.max(0, MAX_DAILY_AUCTION_PLAYS - (todayCounts.get(myRow.userId) ?? 0)),
           goalsFor: myRow.goalsFor,
           goalsAgainst: myRow.goalsAgainst,
         };

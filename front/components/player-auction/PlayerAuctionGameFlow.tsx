@@ -125,7 +125,7 @@ export function PlayerAuctionGameFlow({
       awayTeamId: match.awayTeamId,
       homeName: match.homeName,
       awayName: match.awayName,
-      budgetMillions: budgetMillions === 100 || budgetMillions === 200 || budgetMillions === 300 ? budgetMillions : 300,
+      budgetMillions: budgetMillions === 100 || budgetMillions === 200 || budgetMillions === 300 ? budgetMillions : 100,
       durationMinutes,
       lang: isAr ? 'ar' : 'en',
     });
@@ -285,8 +285,11 @@ export function PlayerAuctionGameFlow({
       {phase === 'bidding' ? (
         <AuctionBiddingStep
           pool={pool}
+          match={match}
+          userName={user?.fullName || user?.username || (isAr ? 'أنت' : 'You')}
+          userAvatar={userAvatar}
           opponentName={opponentName}
-          initialBudget={initialBudget}
+          initialBudget={liveSession?.initialBudget ?? initialBudget}
           durationMinutes={durationMinutes}
           liveSession={liveSession}
           topInset={insets.top}
@@ -304,6 +307,8 @@ export function PlayerAuctionGameFlow({
       {phase === 'simulation' && simulation ? (
         <AuctionSimulationStep
           simulation={simulation}
+          userSquad={userSquad}
+          opponentSquad={opponentSquad}
           opponentName={opponentName}
           userAvatar={userAvatar}
           budget={userBudget}

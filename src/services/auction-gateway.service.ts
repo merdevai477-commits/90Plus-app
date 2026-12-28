@@ -21,8 +21,8 @@ import {
 } from './player-auction.service';
 
 const SQUAD_TARGET_SIZE = 11;
-const INITIAL_BUDGET = 1_000_000;
-const MIN_BID_INCREMENT = 5_000;
+const INITIAL_BUDGET = 100_000_000;
+const MIN_BID_INCREMENT = 1_000_000;
 
 interface AuctionParticipant {
   userId: string;
@@ -283,7 +283,7 @@ export class AuctionGateway {
     }
 
     const sessionId = `mm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const budgetM = payload.budgetMillions || 300;
+    const budgetM = payload.budgetMillions || 100;
     const durationMin = payload.durationMinutes || 2;
     const initialBudget =
       budgetM === 100 || budgetM === 200 || budgetM === 300 ? budgetM * 1_000_000 : INITIAL_BUDGET;
@@ -397,7 +397,7 @@ export class AuctionGateway {
 
     let session = this.sessions.get(sessionId);
     if (!session) {
-      const budgetM = payload.budgetMillions || 300;
+      const budgetM = payload.budgetMillions || 100;
       const durationMin = payload.durationMinutes || 2;
       const initialBudget =
         budgetM === 100 || budgetM === 200 || budgetM === 300 ? budgetM * 1_000_000 : INITIAL_BUDGET;

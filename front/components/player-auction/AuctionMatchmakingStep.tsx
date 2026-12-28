@@ -42,7 +42,7 @@ export function AuctionMatchmakingStep({
   userId = 'local-user',
   userName = 'Player',
   userAvatar = null,
-  budgetMillions = 300,
+  budgetMillions = 100,
   durationMinutes = 2,
   onChangeMode,
   onMatched,

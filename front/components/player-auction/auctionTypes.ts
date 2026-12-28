@@ -22,7 +22,10 @@ export interface AuctionPlayer {
   rating: number; // 70 - 96
   basePrice: number;
   photo: string | null;
+  photoCutout?: string | null;
+  teamId?: number;
   teamName?: string;
+  teamLogo?: string | null;
 }
 
 export interface AuctionWonPlayer extends AuctionPlayer {
@@ -69,6 +72,6 @@ export interface AuctionSimulationResult {
   opponentBreakdown: SquadBreakdown;
 }
 
-export const INITIAL_BUDGET = 500_000;
+export const INITIAL_BUDGET = 100_000_000;
 export const SQUAD_TARGET_SIZE = 11;
-export const MIN_BID_INCREMENT = 10_000;
+export const MIN_BID_INCREMENT = 1_000_000;
