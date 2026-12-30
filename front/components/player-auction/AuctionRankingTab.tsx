@@ -32,14 +32,9 @@ interface AuctionRankingTabProps {
   onBackToAuction: () => void;
 }
 
-function resolveRemaining(entry: AuctionLeaderboardEntry, fallbackRemaining?: number): number {
-  if (typeof entry.remainingMatches === 'number' && Number.isFinite(entry.remainingMatches)) {
-    return Math.max(0, Math.min(DAILY_AUCTION_LIMIT, entry.remainingMatches));
-  }
-  if (typeof fallbackRemaining === 'number') {
-    return Math.max(0, Math.min(DAILY_AUCTION_LIMIT, fallbackRemaining));
-  }
-  return Math.max(0, DAILY_AUCTION_LIMIT - Math.min(DAILY_AUCTION_LIMIT, entry.matchesPlayed));
+function resolveRemaining(entry: AuctionLeaderboardEntry): number {
+  const played = Math.max(0, Math.min(DAILY_AUCTION_LIMIT, entry.matchesPlayed ?? 0));
+  return Math.max(0, DAILY_AUCTION_LIMIT - played);
 }
 
 export function AuctionRankingTab({
@@ -211,7 +206,12 @@ export function AuctionRankingTab({
                   {champion.displayName}
                 </Text>
                 <Text style={[styles.heroChampionRank, { fontFamily: semiBoldFont }]}>
-                  {isAr ? 'المركز الأول' : '1st Place'}
+                  {isAr ? 'المركز الأول 🏆' : '1st Place 🏆'}
+                </Text>
+                <Text style={[styles.heroChampionRecord, { fontFamily: mediumFont }]}>
+                  {isAr
+                    ? `${champion.wins}ف • ${champion.draws}ت • ${champion.losses}خ`
+                    : `${champion.wins}W • ${champion.draws}D • ${champion.losses}L`}
                 </Text>
               </LinearGradient>
             </LinearGradient>
@@ -270,7 +270,7 @@ export function AuctionRankingTab({
                 <LeaderboardTableRow
                   key={entry.userId}
                   entry={entry}
-                  remaining={resolveRemaining(entry, isMe ? myRemainingToday : undefined)}
+                  remaining={resolveRemaining(entry)}
                   isMe={isMe}
                   isDark={isDark}
                   isAr={isAr}
@@ -286,7 +286,7 @@ export function AuctionRankingTab({
             {meEntry && !entries.some((e) => e.userId === meEntry.userId) ? (
               <LeaderboardTableRow
                 entry={meEntry}
-                remaining={resolveRemaining(meEntry, myRemainingToday)}
+                remaining={resolveRemaining(meEntry)}
                 isMe
                 isDark={isDark}
                 isAr={isAr}
@@ -404,14 +404,34 @@ function LeaderboardTableRow({
         </Text>
       </View>
 
-      {/* User Name + Avatar */}
+      {/* User Name + League W-D-L Record + Avatar */}
       <View style={styles.colUser}>
-        <Text
-          numberOfLines={1}
-          style={[styles.userName, { color: textColor, fontFamily: boldFont }]}
-        >
-          {displayName}
-        </Text>
+        <View style={styles.userTextStack}>
+          <Text
+            numberOfLines={1}
+            style={[styles.userName, { color: textColor, fontFamily: boldFont }]}
+          >
+            {displayName}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.userRecordSub,
+              {
+                color: isMe
+                  ? 'rgba(255,255,255,0.78)'
+                  : isDark
+                    ? 'rgba(226,217,245,0.62)'
+                    : '#6B5B95',
+                fontFamily: semiBoldFont,
+              },
+            ]}
+          >
+            {isAr
+              ? `${entry.wins}ف • ${entry.draws}ت • ${entry.losses}خ`
+              : `${entry.wins}W • ${entry.draws}D • ${entry.losses}L`}
+          </Text>
+        </View>
         <View
           style={[
             styles.avatarCircle,
@@ -563,6 +583,11 @@ const styles = StyleSheet.create({
     color: 'rgba(255,255,255,0.85)',
     fontSize: 11,
   },
+  heroChampionRecord: {
+    color: 'rgba(254, 240, 138, 0.9)',
+    fontSize: 10,
+    marginTop: 1,
+  },
   tableHeaderBar: {
     borderRadius: 16,
     paddingVertical: 10,
@@ -644,11 +669,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  userTextStack: {
+    flexShrink: 1,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
   userName: {
     flexShrink: 1,
     fontSize: 13,
     fontWeight: '700',
     textAlign: 'right',
+  },
+  userRecordSub: {
+    fontSize: 10,
+    textAlign: 'right',
+    marginTop: 1,
   },
   avatarCircle: {
     width: 32,

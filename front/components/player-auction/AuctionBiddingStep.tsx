@@ -309,7 +309,10 @@ export function AuctionBiddingStep({
   const bidPressScale = useRef(new Animated.Value(1)).current;
   const gavelStrikeAnim = useRef(new Animated.Value(0)).current;
 
-  const isMysteryRound = roundIdx === MYSTERY_ROUND_IDX && pool.length > MYSTERY_ROUND_IDX;
+  const hasExplicitMystery = useMemo(() => pool.some((p) => p.isMystery), [pool]);
+  const isMysteryRound =
+    Boolean(currentPlayer?.isMystery) ||
+    (!hasExplicitMystery && roundIdx === MYSTERY_ROUND_IDX && pool.length > MYSTERY_ROUND_IDX);
   const isHotBid = currentBidder !== null && currentBid >= Math.round(scaledBasePrice * 1.5);
 
   useEffect(() => {
@@ -504,10 +507,10 @@ export function AuctionBiddingStep({
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();
-    if (!isLive && roundIdx === MYSTERY_ROUND_IDX && pool.length > MYSTERY_ROUND_IDX) {
+    if (!isLive && isMysteryRound) {
       showBotComment(pickRandom(isAr ? BOT_LINES.mysteryAr : BOT_LINES.mysteryEn));
     }
-  }, [roundIdx, stageMode, cardEnterAnim, isLive, pool.length, showBotComment, isAr]);
+  }, [roundIdx, stageMode, cardEnterAnim, isLive, isMysteryRound, showBotComment, isAr]);
 
   // Subtle pulse when opponent status changes (bid / folded / passed)
   useEffect(() => {
@@ -623,7 +626,11 @@ export function AuctionBiddingStep({
 
       const usedIds = new Set([...userSquad, ...opponentSquad].map((p) => p.id));
       usedIds.add(currentPlayer.id);
-      const remainingPool = pool.slice(roundIdx + 1);
+      // Strictly draw backup compensation players from the bench tail (index >= 11) so we NEVER
+      // steal upcoming primary rounds (GK -> DEF -> MID -> FWD) or Mystery Legend Cards!
+      const backupBench = pool.slice(SQUAD_TARGET_SIZE);
+      const remainingPool =
+        backupBench.length > 0 ? backupBench : pool.slice(roundIdx + 1);
 
       const nextHighlightMap: Record<string, SlotHighlightKind> = {};
       const prefetchUrls: string[] = [];
@@ -696,14 +703,14 @@ export function AuctionBiddingStep({
           if (compUrl) prefetchUrls.push(compUrl);
           setRoundBanner(
             isAr
-              ? `فاز ${opponentName} بـ ${currentPlayer.nameAr} • وانضم ${comp.nameAr} كبديل لك`
-              : `${opponentName} won ${currentPlayer.name} • ${comp.name} joined as backup`,
+              ? `فاز ${rivalDisplayName} بـ ${currentPlayer.nameAr} • وانضم ${comp.nameAr} كبديل لك`
+              : `${rivalDisplayName} won ${currentPlayer.name} • ${comp.name} joined as backup`,
           );
         } else {
           setRoundBanner(
             isAr
-              ? `فاز ${opponentName} بـ ${currentPlayer.nameAr}`
-              : `${opponentName} won ${currentPlayer.name}`,
+              ? `فاز ${rivalDisplayName} بـ ${currentPlayer.nameAr}`
+              : `${rivalDisplayName} won ${currentPlayer.name}`,
           );
         }
       } else {

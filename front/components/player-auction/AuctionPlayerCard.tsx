@@ -131,8 +131,8 @@ export function AuctionPlayerCard({
 
   const displayName = mystery
     ? isAr
-      ? 'لاعب غامض ✨'
-      : 'Mystery Star ✨'
+      ? player.mysteryLabelAr || 'أسطورة غامضة ✨'
+      : player.mysteryLabelEn || 'Mystery Legend ✨'
     : isAr
       ? player.nameAr
       : player.name;
@@ -156,7 +156,7 @@ export function AuctionPlayerCard({
       ) : mystery ? (
         <View style={styles.mysteryBadge} pointerEvents="none">
           <Text style={[styles.mysteryBadgeText, { fontFamily: boldFont }]}>
-            {isAr ? '✨ كارت غامض' : '✨ MYSTERY CARD'}
+            {isAr ? '✨ كارت أسطورة مخفي' : '✨ MYSTERY LEGEND'}
           </Text>
         </View>
       ) : null}

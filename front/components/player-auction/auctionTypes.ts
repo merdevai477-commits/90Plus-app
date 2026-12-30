@@ -26,6 +26,9 @@ export interface AuctionPlayer {
   teamId?: number;
   teamName?: string;
   teamLogo?: string | null;
+  isMystery?: boolean;
+  mysteryLabelAr?: string;
+  mysteryLabelEn?: string;
 }
 
 export interface AuctionWonPlayer extends AuctionPlayer {

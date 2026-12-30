@@ -1,6 +1,10 @@
 import { ApiFootballService } from '../../services/apiFootball';
 import { fetchAuctionMatchPlayers } from '../../services/playerAuction.service';
-import { ARAB_LEGENDS_POOL, WORLD_LEGENDS_POOL } from './auctionCatalog';
+import {
+  ARAB_LEGENDS_POOL,
+  WORLD_LEGENDS_POOL,
+  getDerbyMysteryLegends,
+} from './auctionCatalog';
 import {
   INITIAL_BUDGET,
   MIN_BID_INCREMENT,
@@ -96,9 +100,9 @@ export function orderPoolByPositionSequence(players: AuctionPlayer[]): AuctionPl
     const pool = groupCandidates.length > 0 ? groupCandidates : remaining;
     if (pool.length === 0) break;
 
-    // Pick among the top 2 highest-rated candidates for this slot so stars headline each round
+    // Pick among the top 6 highest-rated candidates for this slot so stars headline each round with variety
     const sorted = [...pool].sort((a, b) => b.rating - a.rating);
-    const chosen = sorted[Math.floor(Math.random() * Math.min(2, sorted.length))];
+    const chosen = sorted[Math.floor(Math.random() * Math.min(6, sorted.length))];
     const idx = remaining.findIndex((p) => p.id === chosen.id);
     if (idx >= 0) remaining.splice(idx, 1);
 
@@ -107,6 +111,97 @@ export function orderPoolByPositionSequence(players: AuctionPlayer[]): AuctionPl
   }
 
   return [...primary, ...remaining];
+}
+
+/**
+ * Injects 2 mystery legend cards into the ordered 11-round auction pool while strictly
+ * preserving tactical position order (GK -> DEF -> MID -> FWD):
+ * - In Derby modes: picks 1 random Home-club legend (out of 2) + 1 random Away-club legend (out of 2)
+ *   and places each into a round slot matching their exact real position/group.
+ * - In World/Arab Legends & other competitions: marks 2 headline rounds (MID & FWD) as mystery cards.
+ */
+function injectMysteryCards(
+  orderedPool: AuctionPlayer[],
+  matchId?: string,
+  homeTeamId?: number,
+  awayTeamId?: number,
+): AuctionPlayer[] {
+  const result = [...orderedPool];
+  const primaryCount = Math.min(SQUAD_TARGET_SIZE, result.length);
+  if (primaryCount < 6) return result;
+
+  const derbyLegends = getDerbyMysteryLegends(matchId, homeTeamId, awayTeamId);
+  if (derbyLegends && derbyLegends.homeLegends.length > 0 && derbyLegends.awayLegends.length > 0) {
+    const pickedHome =
+      derbyLegends.homeLegends[Math.floor(Math.random() * derbyLegends.homeLegends.length)];
+    const pickedAway =
+      derbyLegends.awayLegends[Math.floor(Math.random() * derbyLegends.awayLegends.length)];
+    const usedIndices = new Set<number>();
+
+    const placeLegendInMatchingSlot = (legend: AuctionPlayer) => {
+      // Remove duplicate if already present anywhere in pool
+      const dupIdx = result.findIndex((p) => p.id === legend.id);
+      if (dupIdx >= 0 && dupIdx >= primaryCount) {
+        result.splice(dupIdx, 1);
+      }
+
+      // 1. Prefer exact position match within the 11 primary rounds
+      let targetIdx = -1;
+      for (let i = 0; i < primaryCount; i += 1) {
+        if (usedIndices.has(i)) continue;
+        if (AUCTION_DRAFT_SEQUENCE[i]?.position === legend.position) {
+          targetIdx = i;
+          break;
+        }
+      }
+      // 2. Fallback: exact position group match (GK / DEF / MID / FWD) so GK->DEF->MID->FWD never breaks
+      if (targetIdx === -1) {
+        for (let i = 0; i < primaryCount; i += 1) {
+          if (usedIndices.has(i)) continue;
+          if (AUCTION_DRAFT_SEQUENCE[i]?.group === legend.group) {
+            targetIdx = i;
+            break;
+          }
+        }
+      }
+      if (targetIdx >= 0) {
+        const displaced = result[targetIdx];
+        result[targetIdx] = legend;
+        usedIndices.add(targetIdx);
+        if (displaced && !result.slice(primaryCount).some((p) => p.id === displaced.id)) {
+          result.push(displaced);
+        }
+      }
+    };
+
+    placeLegendInMatchingSlot(pickedHome);
+    placeLegendInMatchingSlot(pickedAway);
+    return result;
+  }
+
+  // Non-derby modes (World Legends, Arab Legends, regular matches): 2 mystery cards in MID (R6) & FWD (R9)
+  const defaultMysteryIndices = [5, 8];
+  for (const idx of defaultMysteryIndices) {
+    if (idx < primaryCount && result[idx]) {
+      result[idx] = {
+        ...result[idx],
+        isMystery: true,
+        mysteryLabelAr:
+          matchId === 'arab-legends'
+            ? 'أسطورة عربية مخفية ✨'
+            : matchId === 'world-legends'
+              ? 'أسطورة عالمية مخفية ✨'
+              : 'نجم مخفي ✨',
+        mysteryLabelEn:
+          matchId === 'arab-legends'
+            ? 'Mystery Arab Legend ✨'
+            : matchId === 'world-legends'
+              ? 'Mystery World Legend ✨'
+              : 'Mystery Star ✨',
+      };
+    }
+  }
+  return result;
 }
 
 /**
@@ -125,10 +220,16 @@ export async function loadAuctionPlayerPool(
 ): Promise<AuctionPlayer[]> {
   // Instant curated Legends pools (World Legends / Arab Legends)
   if (matchId === 'world-legends') {
-    return orderPoolByPositionSequence([...WORLD_LEGENDS_POOL]);
+    return injectMysteryCards(
+      orderPoolByPositionSequence([...WORLD_LEGENDS_POOL]),
+      matchId,
+    );
   }
   if (matchId === 'arab-legends') {
-    return orderPoolByPositionSequence([...ARAB_LEGENDS_POOL]);
+    return injectMysteryCards(
+      orderPoolByPositionSequence([...ARAB_LEGENDS_POOL]),
+      matchId,
+    );
   }
 
   const collected: AuctionPlayer[] = [];
@@ -188,16 +289,31 @@ export async function loadAuctionPlayerPool(
   }
 
   if (collected.length >= 22) {
-    return orderPoolByPositionSequence(collected);
+    return injectMysteryCards(
+      orderPoolByPositionSequence(collected),
+      matchId,
+      options?.homeTeamId,
+      options?.awayTeamId,
+    );
   }
 
   // If we got real players for this match (even < 22), keep the pool 100% from those teams
   if (collected.length > 0) {
-    return orderPoolByPositionSequence(collected);
+    return injectMysteryCards(
+      orderPoolByPositionSequence(collected),
+      matchId,
+      options?.homeTeamId,
+      options?.awayTeamId,
+    );
   }
 
   // Only when no real match players could be loaded at all, fall back to curated star pool
-  return orderPoolByPositionSequence([...FALLBACK_PLAYERS]);
+  return injectMysteryCards(
+    orderPoolByPositionSequence([...FALLBACK_PLAYERS]),
+    matchId,
+    options?.homeTeamId,
+    options?.awayTeamId,
+  );
 }
 
 const GROUP_QUOTA: Record<AuctionPositionGroup, number> = {
@@ -342,9 +458,9 @@ export function pickCompensationPlayer(params: {
   remainingPool: AuctionPlayer[];
 }): AuctionPlayer {
   const { wonPlayer, usedIds, remainingPool } = params;
-  // Prefer backup tail (indices beyond the remaining primary draft slots) so we don't steal upcoming headline rounds
+  // Never steal a Mystery Legend Card as a backup compensation player
   const poolCandidates = remainingPool.filter(
-    (p) => !usedIds.has(p.id) && p.id !== wonPlayer.id,
+    (p) => !usedIds.has(p.id) && p.id !== wonPlayer.id && !p.isMystery,
   );
   const usingFallback = poolCandidates.length === 0 && wonPlayer.id.startsWith('p-');
   const allCandidates = usingFallback
