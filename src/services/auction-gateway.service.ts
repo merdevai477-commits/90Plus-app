@@ -450,9 +450,11 @@ export class AuctionGateway {
       session.peerWaitTimer = setTimeout(() => {
         const s = this.sessions.get(sessionId);
         if (!s || s.status !== 'waiting_peer') return;
+        const fallbackRivalNames = ['المايسترو 90', 'القناص VIP', 'الكابيتانو', 'البروفيسور', 'الأسطورة X', 'الفيلسوف'];
+        const rivalName = fallbackRivalNames[Math.floor(Math.random() * fallbackRivalNames.length)];
         s.p2 = {
           userId: 'ai-bot',
-          name: 'AI Bot',
+          name: rivalName,
           avatar: null,
           socketId: null,
           budget: s.initialBudget,
@@ -464,7 +466,7 @@ export class AuctionGateway {
           sessionId,
           mode: 'ai',
           yourUserId: s.p1.userId,
-          opponent: { userId: 'ai-bot', name: 'AI Bot', avatar: null },
+          opponent: { userId: 'ai-bot', name: rivalName, avatar: null },
           pool: s.pool,
           initialBudget: s.initialBudget,
           durationMinutes: Math.round((s.roundSeconds * SQUAD_TARGET_SIZE) / 60) || 2,

@@ -1,6 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   FlatList,
   RefreshControl,
   StatusBar,
@@ -21,70 +20,16 @@ import { useAuth } from '@clerk/clerk-expo';
 import { useTranslation } from '../../src/i18n';
 import { useLanguageStore } from '../../src/i18n/store';
 import { useAppFont, useScreenFont } from '../../utils/fontSetup';
-import { fetchMatchesByDate } from '../Matches/leagueApiUtils';
-import type { Match } from '../Matches/matchCardUtils';
-import {
-  prefetchFootballTranslations,
-  useFootballTranslationStore,
-} from '../../src/stores/footballTranslationStore';
-import {
-  fetchTodayAuctionMatches,
-  getDailyAuctionUsage,
-  type BackendAuctionMatch,
-} from '../../services/playerAuction.service';
+import { getDailyAuctionUsage } from '../../services/playerAuction.service';
 import { toastManager } from '../../services/toastManager';
 
+import { getCuratedAuctionModes } from './auctionCatalog';
 import { AuctionMatchCard, type AuctionMatchItem } from './AuctionMatchCard';
 import { AuctionFloatingTabs, type AuctionTabKey } from './AuctionFloatingTabs';
 import { AuctionRankingTab } from './AuctionRankingTab';
 import { AuctionInfoTab } from './AuctionInfoTab';
 
 const HERO_BG = require('../../assets/images/auction/hero-bg.png');
-
-const PRIORITY_LEAGUE_IDS = new Set([
-  2, 3, 39, 140, 135, 78, 61, 233, 307, 572, 573, 7, 11, 17, 25, 35, 552, 649,
-]);
-
-function rankFallbackMatch(m: Match): number {
-  const id = m.league?.id ?? 0;
-  if (PRIORITY_LEAGUE_IDS.has(id)) return 100;
-  const name = (m.league?.name ?? '').toLowerCase();
-  if (name.includes('champions') || name.includes('أبطال')) return 98;
-  if (name.includes('premier') || name.includes('الإنجليزي')) return 92;
-  if (name.includes('la liga') || name.includes('الإسباني')) return 91;
-  if (name.includes('serie a') || name.includes('الإيطالي')) return 88;
-  if (name.includes('bundesliga') || name.includes('الألماني')) return 86;
-  if (name.includes('ligue 1') || name.includes('الفرنسي')) return 84;
-  if (name.includes('egypt') || name.includes('المصري')) return 82;
-  if (name.includes('saudi') || name.includes('روشن') || name.includes('السعودي')) return 81;
-  return 10;
-}
-
-function formatIsoKickoff(isoOrTime: string | undefined, amLabel: string, pmLabel: string): string {
-  if (!isoOrTime) return '--:--';
-  let hours: number | null = null;
-  let minutes: number | null = null;
-
-  const parsed = new Date(isoOrTime);
-  if (!Number.isNaN(parsed.getTime())) {
-    hours = parsed.getHours();
-    minutes = parsed.getMinutes();
-  } else {
-    const parts = isoOrTime.match(/(\d{1,2}):(\d{2})/);
-    if (parts) {
-      hours = Number.parseInt(parts[1], 10);
-      minutes = Number.parseInt(parts[2], 10);
-    }
-  }
-
-  if (hours === null || minutes === null || Number.isNaN(hours) || Number.isNaN(minutes)) {
-    return isoOrTime;
-  }
-
-  const period = hours >= 12 ? pmLabel : amLabel;
-  const h12 = hours % 12 || 12;
-  return `${String(h12).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${period}`;
-}
 
 export default function PlayerAuctionHomeScreen() {
   useScreenFont();
@@ -102,12 +47,7 @@ export default function PlayerAuctionHomeScreen() {
   const regularFont = useAppFont(400);
 
   const [activeTab, setActiveTab] = useState<AuctionTabKey>('auction');
-  const [backendMatches, setBackendMatches] = useState<BackendAuctionMatch[]>([]);
-  const [fallbackMatches, setFallbackMatches] = useState<Match[]>([]);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
-  const translations = useFootballTranslationStore((s) => s.cache);
 
   // Proportional hero height matching Figma 430x445 exactly
   const heroHeight = useMemo(
@@ -115,83 +55,16 @@ export default function PlayerAuctionHomeScreen() {
     [screenWidth],
   );
 
-  const loadMatches = useCallback(
-    async (isPull = false) => {
-      if (isPull) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      try {
-        // Primary: dedicated backend endpoint returning today's top 10 most important matches
-        const fromBackend = await fetchTodayAuctionMatches(isAr ? 'ar' : 'en');
-        if (fromBackend.length > 0) {
-          setBackendMatches(fromBackend);
-          setFallbackMatches([]);
-          return;
-        }
-
-        // Fallback: local matches calendar endpoint sorted by major league priority (top 10)
-        const list = await fetchMatchesByDate(
-          new Date(),
-          isPull ? { fresh: true, pull: true } : undefined,
-        );
-        const top10 = [...list]
-          .sort((a, b) => rankFallbackMatch(b) - rankFallbackMatch(a))
-          .slice(0, 10);
-        setFallbackMatches(top10);
-        setBackendMatches([]);
-
-        if (isAr && top10.length > 0) {
-          const names: string[] = [];
-          for (const m of top10) {
-            if (m.homeTeam?.name) names.push(m.homeTeam.name);
-            if (m.awayTeam?.name) names.push(m.awayTeam.name);
-          }
-          prefetchFootballTranslations(names, 'ar');
-        }
-      } catch {
-        // Keep previous matches on error
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    },
+  const auctionMatches = useMemo<AuctionMatchItem[]>(
+    () => getCuratedAuctionModes(isAr),
     [isAr],
   );
 
-  useEffect(() => {
-    loadMatches(false);
-  }, [loadMatches]);
-
-  const auctionMatches = useMemo<AuctionMatchItem[]>(() => {
-    if (backendMatches.length > 0) {
-      return backendMatches.map((m) => ({
-        id: String(m.fixtureId || m.id),
-        homeTeamId: m.homeTeamId,
-        awayTeamId: m.awayTeamId,
-        homeName: m.homeName.trim(),
-        homeLogo: m.homeLogo || null,
-        awayName: m.awayName.trim(),
-        awayLogo: m.awayLogo || null,
-        timeLabel: formatIsoKickoff(m.kickoffAt, t.playerAuction.am, t.playerAuction.pm),
-      }));
-    }
-
-    const tr = isAr ? translations : {};
-    return fallbackMatches.map((m) => {
-      const homeRaw = m.homeTeam?.name ?? '';
-      const awayRaw = m.awayTeam?.name ?? '';
-      return {
-        id: String(m.id),
-        homeName: (tr[homeRaw] || homeRaw).trim(),
-        homeLogo: m.homeTeam?.logo || null,
-        awayName: (tr[awayRaw] || awayRaw).trim(),
-        awayLogo: m.awayTeam?.logo || null,
-        timeLabel: formatIsoKickoff(m.fixtureDate ?? m.time, t.playerAuction.am, t.playerAuction.pm),
-      };
-    });
-  }, [backendMatches, fallbackMatches, isAr, translations, t.playerAuction.am, t.playerAuction.pm]);
+  const loadMatches = useCallback(async (isPull = false) => {
+    if (!isPull) return;
+    setRefreshing(true);
+    setTimeout(() => setRefreshing(false), 350);
+  }, []);
 
   const openAuctionForMatch = useCallback(
     (match: AuctionMatchItem, mode: 'real' | 'ai' = 'real') => {
@@ -227,8 +100,8 @@ export default function PlayerAuctionHomeScreen() {
         toastManager.showInfo(
           isAr ? 'الحد اليومي للمزاد' : 'Daily Auction Limit',
           isAr
-            ? 'لقد لعبت 10 مباريات اليوم (الحد الأقصى اليومي). نراك غداً!'
-            : 'You have played all 10 daily auction matches. Come back tomorrow!',
+            ? 'لقد لعبت 30 مباراة اليوم (الحد الأقصى اليومي). نراك غداً!'
+            : 'You have played all 30 daily auction matches. Come back tomorrow!',
         );
         return;
       }
@@ -293,13 +166,13 @@ export default function PlayerAuctionHomeScreen() {
                 {`( ${auctionMatches.length} )`}
               </Text>
               <Text style={[styles.sectionTitle, { fontFamily: boldFont }]}>
-                {t.playerAuction.todaysMatches}
+                اختر نوع المزاد
               </Text>
             </>
           ) : (
             <>
               <Text style={[styles.sectionTitle, { fontFamily: boldFont }]}>
-                {t.playerAuction.todaysMatches}
+                Auction Modes
               </Text>
               <Text style={[styles.sectionCount, { fontFamily: boldFont }]}>
                 {`( ${auctionMatches.length} )`}
@@ -338,25 +211,7 @@ export default function PlayerAuctionHomeScreen() {
     [boldFont, handleBidMatch, mediumFont, t.playerAuction.bidNow],
   );
 
-  const renderEmpty = useCallback(() => {
-    if (loading) {
-      return (
-        <View style={styles.loaderWrap}>
-          <ActivityIndicator size="small" color="#6A2BD9" />
-        </View>
-      );
-    }
-
-    return (
-      <View style={styles.tabCardWrap}>
-        <View style={styles.emptyCard}>
-          <Text style={[styles.emptyText, { fontFamily: semiBoldFont }]}>
-            {t.playerAuction.emptyMatches}
-          </Text>
-        </View>
-      </View>
-    );
-  }, [loading, semiBoldFont, t.playerAuction.emptyMatches]);
+  const renderEmpty = useCallback(() => null, []);
 
   return (
     <View style={styles.root}>

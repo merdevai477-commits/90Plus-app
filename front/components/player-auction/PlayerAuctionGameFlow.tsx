@@ -22,6 +22,7 @@ import {
   type AuctionSimulationResult,
   type AuctionWonPlayer,
 } from './auctionTypes';
+import { resolveRivalDisplayName } from './auctionRivalPersonas';
 import { AuctionMatchmakingStep } from './AuctionMatchmakingStep';
 import { AuctionBiddingStep } from './AuctionBiddingStep';
 import { AuctionSimulationStep } from './AuctionSimulationStep';
@@ -54,7 +55,7 @@ export function PlayerAuctionGameFlow({
   durationMinutes = 2,
   roomCode,
   skipMatchmaking = false,
-  initialOpponentName = 'AI Bot',
+  initialOpponentName,
 }: PlayerAuctionGameFlowProps) {
   useScreenFont();
   const router = useRouter();
@@ -71,7 +72,9 @@ export function PlayerAuctionGameFlow({
 
   const [phase, setPhase] = useState<GamePhase>(skipMatchmaking && !roomCode ? 'bidding' : 'matchmaking');
   const [mode, setMode] = useState<AuctionMode>(initialMode);
-  const [opponentName, setOpponentName] = useState(initialOpponentName);
+  const [opponentName, setOpponentName] = useState(
+    () => resolveRivalDisplayName(initialOpponentName, isAr, match.matchId).name,
+  );
   const [liveSession, setLiveSession] = useState<LiveMatchedPayload | null>(null);
   const [pool, setPool] = useState<AuctionPlayer[]>([]);
   const [userSquad, setUserSquad] = useState<AuctionWonPlayer[]>([]);
@@ -173,7 +176,11 @@ export function PlayerAuctionGameFlow({
       matchedSession?: LiveMatchedPayload,
     ) => {
       setMode(resolvedMode);
-      setOpponentName(oppName);
+      setOpponentName(
+        resolvedMode === 'ai'
+          ? resolveRivalDisplayName(oppName, isAr, matchedSession?.sessionId ?? match.matchId).name
+          : oppName,
+      );
       if (matchedSession) {
         setLiveSession(matchedSession);
         if (Array.isArray(matchedSession.pool) && matchedSession.pool.length > 0) {
@@ -259,7 +266,15 @@ export function PlayerAuctionGameFlow({
 
   return (
     <View style={styles.root}>
-      <StatusBar barStyle={phase === 'winner' ? 'light-content' : isDark ? 'light-content' : 'dark-content'} />
+      <StatusBar
+        barStyle={
+          phase === 'winner'
+            ? 'light-content'
+            : isDark
+              ? 'light-content'
+              : 'dark-content'
+        }
+      />
 
       {phase === 'matchmaking' ? (
         <AuctionMatchmakingStep
@@ -326,6 +341,8 @@ export function PlayerAuctionGameFlow({
       {phase === 'winner' && simulation ? (
         <AuctionWinnerStep
           simulation={simulation}
+          userSquad={userSquad}
+          opponentSquad={opponentSquad}
           opponentName={opponentName}
           userAvatar={userAvatar}
           topInset={insets.top}

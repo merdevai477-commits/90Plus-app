@@ -1,5 +1,6 @@
 import { ApiFootballService } from '../../services/apiFootball';
 import { fetchAuctionMatchPlayers } from '../../services/playerAuction.service';
+import { ARAB_LEGENDS_POOL, WORLD_LEGENDS_POOL } from './auctionCatalog';
 import {
   INITIAL_BUDGET,
   MIN_BID_INCREMENT,
@@ -122,6 +123,14 @@ export async function loadAuctionPlayerPool(
     lang?: 'ar' | 'en';
   },
 ): Promise<AuctionPlayer[]> {
+  // Instant curated Legends pools (World Legends / Arab Legends)
+  if (matchId === 'world-legends') {
+    return orderPoolByPositionSequence([...WORLD_LEGENDS_POOL]);
+  }
+  if (matchId === 'arab-legends') {
+    return orderPoolByPositionSequence([...ARAB_LEGENDS_POOL]);
+  }
+
   const collected: AuctionPlayer[] = [];
 
   // 1. Primary: dedicated backend /api/player-auction/matches/:fixtureId/players (real squads of both teams)
@@ -232,66 +241,75 @@ export function computeOpponentBid(params: {
   if (currentBidder === 'opponent') return null;
 
   const remainingSlots = Math.max(1, SQUAD_TARGET_SIZE - opponentSquadSize);
-  // Reserve enough budget for remaining rounds (keep extra powder dry early for late forwards)
-  const reserveFactor = roundIdx < 5 ? 0.045 : 0.03;
-  const reservePerSlot = Math.round(initialBudget * reserveFactor);
+  // Reserve enough budget for remaining slots so rival manages its 100M realistically
+  const reservePerSlot = Math.max(minIncrement * 4, Math.round(initialBudget * 0.045));
   const maxAffordable = opponentBudget - (remainingSlots - 1) * reservePerSlot;
   if (maxAffordable <= 0) return null;
 
   const budgetScale = initialBudget / INITIAL_BUDGET;
   const scaledBase = Math.max(minIncrement, Math.round(player.basePrice * budgetScale));
 
-  // 1. Positional need multiplier
+  // 1. Realistic positional value ceilings (out of 100M budget, scaled by initialBudget):
+  //    GK: 8–14M, DEF: 7–15M, MID: 9–20M, FWD: 11–26M
+  const posCeilingBase: Record<AuctionPositionGroup, number> = {
+    GK: 12_000_000,
+    DEF: 13_000_000,
+    MID: 17_000_000,
+    FWD: 22_000_000,
+  };
+  const ratingBonusM = Math.max(-3, Math.min(6, (player.rating - 84) * 0.9));
+  let fairCeiling = Math.round(((posCeilingBase[player.group] + ratingBonusM * 1_000_000) * budgetScale) / minIncrement) * minIncrement;
+
+  // 2. Positional need adjustment
   let needMultiplier = 1.0;
   if (opponentSquad) {
     const ownedInGroup = opponentSquad.filter((p) => p.group === player.group).length;
     const quota = GROUP_QUOTA[player.group] ?? 3;
     const needed = quota - ownedInGroup;
     if (needed <= 0) {
-      needMultiplier = 0.62; // Already filled this line — don't overpay
-    } else if (player.group === 'GK' || player.position === 'ST') {
-      needMultiplier = 1.24; // High priority for starting GK & striker
-    } else if (needed >= 2) {
+      needMultiplier = 0.55; // Already filled this line — let user overpay
+    } else if (player.group === 'GK' && ownedInGroup === 0) {
+      needMultiplier = 1.08;
+    } else if (player.position === 'ST' && needed > 0) {
       needMultiplier = 1.12;
     }
   }
 
-  // 2. Star rating & position prestige factor
-  const ratingFactor = Math.max(0.65, (player.rating - 71) / 18);
-
-  // 3. Budget advantage vs user (pressures user when richer; conserves when poorer)
+  // 3. Budget awareness vs user (pressures gently when richer; disciplined when poorer)
   let pressureMultiplier = 1.0;
   if (typeof userBudget === 'number' && userBudget > 0) {
-    if (opponentBudget > userBudget * 1.18) {
-      pressureMultiplier = 1.14;
-    } else if (opponentBudget < userBudget * 0.78) {
+    if (opponentBudget > userBudget * 1.2) {
+      pressureMultiplier = 1.08;
+    } else if (opponentBudget < userBudget * 0.8) {
       pressureMultiplier = 0.88;
     }
   }
 
-  // Deterministic per-player taste variance (+/- 8%) so AI feels organic, not robotic
-  const tasteSeed = ((player.rating * 13 + player.number * 7) % 17) / 100 - 0.08;
-  const valuationMultiplier = (1.18 + ratingFactor * 0.95 + tasteSeed) * needMultiplier * pressureMultiplier;
-  const targetMax = Math.round((scaledBase * valuationMultiplier) / minIncrement) * minIncrement;
+  // Deterministic per-player taste variance (+/- 7%) so rival feels human & strategic
+  const tasteSeed = ((player.rating * 13 + player.number * 7) % 15) / 100 - 0.07;
+  const targetMax =
+    Math.round((fairCeiling * needMultiplier * pressureMultiplier * (1 + tasteSeed)) / minIncrement) *
+    minIncrement;
 
-  // Never spend more than 42% of remaining budget on a single player unless it's the final 2 slots
+  // Never spend more than 28% of remaining budget on one player unless final 2 slots
   const singlePlayerShareCap =
     remainingSlots <= 2
       ? maxAffordable
-      : Math.round((opponentBudget * (player.rating >= 90 ? 0.42 : 0.32)) / minIncrement) * minIncrement;
+      : Math.round((opponentBudget * (player.rating >= 90 ? 0.28 : 0.22)) / minIncrement) * minIncrement;
 
   const cap = Math.min(maxAffordable, Math.max(scaledBase, Math.min(targetMax, singlePlayerShareCap)));
 
-  // Opening pass probability on lower-rated players (human-like selective bidding)
-  if (currentBidder === null && player.rating <= 81 && needMultiplier <= 1.0 && Math.random() < 0.22) {
+  // Selective opening pass on lower-rated or already-filled positions
+  if (currentBidder === null && (player.rating <= 82 || needMultiplier < 0.8) && Math.random() < 0.28) {
     return null;
   }
 
-  // Competitive human-like 2x jump on elite stars or early bidding wars
+  // Calm, disciplined +1M increments (rare +2M only on 91+ superstars well below cap)
   const shouldDoubleJump =
     currentBidder !== null &&
-    ((player.rating >= 89 && Math.random() < 0.38) ||
-      (pressureMultiplier > 1.05 && currentBid < cap * 0.72 && Math.random() < 0.25));
+    player.rating >= 91 &&
+    currentBid + minIncrement * 2 <= cap * 0.72 &&
+    Math.random() < 0.22;
   const step = shouldDoubleJump ? minIncrement * 2 : minIncrement;
 
   const nextBid = currentBidder === null ? scaledBase : currentBid + step;
@@ -302,10 +320,10 @@ export function computeOpponentBid(params: {
     return null;
   }
 
-  // Smooth human-like fold curve as price nears AI's ceiling
+  // Logical fold curve when user pushes price near rival's fair valuation ceiling
   const ratio = nextBid / Math.max(1, cap);
-  if (currentBidder !== null && ratio > 0.82) {
-    const foldChance = Math.min(0.45, (ratio - 0.78) * 1.4);
+  if (currentBidder !== null && ratio > 0.84) {
+    const foldChance = Math.min(0.55, (ratio - 0.8) * 1.8);
     if (Math.random() < foldChance) {
       return null;
     }
@@ -598,6 +616,43 @@ export function simulateAuctionMatch(
     userBreakdown,
     opponentBreakdown,
   };
+}
+
+export interface AuctionDealAwards {
+  smartestDeal: AuctionWonPlayer | null;
+  mostExpensiveDeal: AuctionWonPlayer | null;
+}
+
+export function computeAuctionDealAwards(
+  userSquad: AuctionWonPlayer[],
+  opponentSquad: AuctionWonPlayer[],
+): AuctionDealAwards {
+  const paid = [...userSquad, ...opponentSquad].filter((p) => p.paidPrice > 0);
+  if (paid.length === 0) {
+    return { smartestDeal: null, mostExpensiveDeal: null };
+  }
+
+  let smartestDeal = paid[0];
+  let bestRatio = smartestDeal.rating / Math.max(0.5, smartestDeal.paidPrice / 1_000_000);
+
+  let mostExpensiveDeal = paid[0];
+
+  for (let i = 1; i < paid.length; i += 1) {
+    const p = paid[i];
+    const ratio = p.rating / Math.max(0.5, p.paidPrice / 1_000_000);
+    if (ratio > bestRatio || (ratio === bestRatio && p.rating > smartestDeal.rating)) {
+      bestRatio = ratio;
+      smartestDeal = p;
+    }
+    if (
+      p.paidPrice > mostExpensiveDeal.paidPrice ||
+      (p.paidPrice === mostExpensiveDeal.paidPrice && p.rating > mostExpensiveDeal.rating)
+    ) {
+      mostExpensiveDeal = p;
+    }
+  }
+
+  return { smartestDeal, mostExpensiveDeal };
 }
 
 export function formatCoins(amount: number): string {

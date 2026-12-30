@@ -4,13 +4,16 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
-import type { AuctionSimulationResult } from './auctionTypes';
+import type { AuctionSimulationResult, AuctionWonPlayer } from './auctionTypes';
+import { computeAuctionDealAwards, formatCoins } from './auctionEngine';
 
 const WINNER_BG = require('../../assets/images/auction/winner-stadium-bg.png');
 const WINNER_TROPHY = require('../../assets/images/auction/winner-trophy.png');
 
 interface AuctionWinnerStepProps {
   simulation: AuctionSimulationResult;
+  userSquad?: AuctionWonPlayer[];
+  opponentSquad?: AuctionWonPlayer[];
   opponentName: string;
   userAvatar?: string | null;
   topInset: number;
@@ -23,6 +26,8 @@ interface AuctionWinnerStepProps {
 
 export function AuctionWinnerStep({
   simulation,
+  userSquad = [],
+  opponentSquad = [],
   opponentName,
   userAvatar,
   topInset,
@@ -36,6 +41,7 @@ export function AuctionWinnerStep({
   const isDraw = simulation.winner === 'draw';
   const oppWon = simulation.winner === 'opponent';
   const pointsEarned = userWon ? 3 : isDraw ? 1 : 0;
+  const { smartestDeal, mostExpensiveDeal } = computeAuctionDealAwards(userSquad, opponentSquad);
 
   return (
     <View style={styles.root}>
@@ -119,6 +125,39 @@ export function AuctionWinnerStep({
             ) : null}
           </View>
         </LinearGradient>
+
+        {/* Smartest Deal & Most Expensive Deal Badges */}
+        {smartestDeal || mostExpensiveDeal ? (
+          <View style={styles.dealsRow}>
+            {smartestDeal ? (
+              <View style={[styles.dealCard, styles.dealCardSmart]}>
+                <Text style={[styles.dealTag, { color: '#6EE7B7', fontFamily: boldFont }]}>
+                  {isAr ? '💎 أذكى صفقة' : '💎 Smartest Deal'}
+                </Text>
+                <Text numberOfLines={1} style={[styles.dealPlayer, { fontFamily: boldFont }]}>
+                  {isAr ? smartestDeal.nameAr : smartestDeal.name}
+                </Text>
+                <Text style={[styles.dealMeta, { fontFamily: boldFont }]}>
+                  {`${smartestDeal.rating} OVR • ${formatCoins(smartestDeal.paidPrice)}`}
+                </Text>
+              </View>
+            ) : null}
+
+            {mostExpensiveDeal ? (
+              <View style={[styles.dealCard, styles.dealCardExpensive]}>
+                <Text style={[styles.dealTag, { color: '#FDE047', fontFamily: boldFont }]}>
+                  {isAr ? '💸 أغلى صفقة' : '💸 Top Transfer'}
+                </Text>
+                <Text numberOfLines={1} style={[styles.dealPlayer, { fontFamily: boldFont }]}>
+                  {isAr ? mostExpensiveDeal.nameAr : mostExpensiveDeal.name}
+                </Text>
+                <Text style={[styles.dealMeta, { fontFamily: boldFont }]}>
+                  {`${mostExpensiveDeal.rating} OVR • ${formatCoins(mostExpensiveDeal.paidPrice)}`}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         {/* Bottom Buttons */}
         <View style={styles.actionsWrap}>
@@ -286,5 +325,42 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.88,
+  },
+  dealsRow: {
+    width: '100%',
+    flexDirection: 'row',
+    gap: 10,
+  },
+  dealCard: {
+    flex: 1,
+    borderRadius: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    gap: 3,
+  },
+  dealCardSmart: {
+    backgroundColor: 'rgba(16, 185, 129, 0.16)',
+    borderColor: 'rgba(110, 231, 183, 0.4)',
+  },
+  dealCardExpensive: {
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderColor: 'rgba(253, 224, 71, 0.4)',
+  },
+  dealTag: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  dealPlayer: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  dealMeta: {
+    color: 'rgba(255,255,255,0.78)',
+    fontSize: 11,
+    fontWeight: '700',
   },
 });

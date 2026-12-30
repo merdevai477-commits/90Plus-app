@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -8,16 +8,16 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { useUser } from '@clerk/clerk-expo';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useAuth, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 
 import {
+  DAILY_AUCTION_LIMIT,
   fetchAuctionLeaderboard,
+  getDailyAuctionUsage,
   type AuctionLeaderboardEntry,
 } from '../../services/playerAuction.service';
-import type { KingLeaderboardEntry } from '../../services/predictions.service';
-import { KingPodium } from '../KingOfPredictions/KingPodium';
-import { getKingPlayTheme } from '../KingOfPredictions/playTheme';
 import { AuctionTopBar } from './AuctionTopBar';
 
 interface AuctionRankingTabProps {
@@ -32,6 +32,16 @@ interface AuctionRankingTabProps {
   onBackToAuction: () => void;
 }
 
+function resolveRemaining(entry: AuctionLeaderboardEntry, fallbackRemaining?: number): number {
+  if (typeof entry.remainingMatches === 'number' && Number.isFinite(entry.remainingMatches)) {
+    return Math.max(0, Math.min(DAILY_AUCTION_LIMIT, entry.remainingMatches));
+  }
+  if (typeof fallbackRemaining === 'number') {
+    return Math.max(0, Math.min(DAILY_AUCTION_LIMIT, fallbackRemaining));
+  }
+  return Math.max(0, DAILY_AUCTION_LIMIT - Math.min(DAILY_AUCTION_LIMIT, entry.matchesPlayed));
+}
+
 export function AuctionRankingTab({
   topInset,
   bottomInset,
@@ -44,62 +54,44 @@ export function AuctionRankingTab({
   onBackToAuction,
 }: AuctionRankingTabProps) {
   const { user } = useUser();
+  const { getToken } = useAuth();
 
-  const theme = useMemo(() => getKingPlayTheme(isDark), [isDark]);
-  const [entriesRaw, setEntriesRaw] = useState<AuctionLeaderboardEntry[]>([]);
-  const [meRaw, setMeRaw] = useState<AuctionLeaderboardEntry | null>(null);
+  const [entries, setEntries] = useState<AuctionLeaderboardEntry[]>([]);
+  const [meEntry, setMeEntry] = useState<AuctionLeaderboardEntry | null>(null);
+  const [myRemainingToday, setMyRemainingToday] = useState<number>(DAILY_AUCTION_LIMIT);
   const [loading, setLoading] = useState(true);
-  const [showAll, setShowAll] = useState(false);
 
   const loadBoard = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchAuctionLeaderboard(user?.id);
-      setEntriesRaw(data?.entries ?? []);
-      setMeRaw(data?.me ?? null);
+      const token = await getToken().catch(() => null);
+      const [data, usage] = await Promise.all([
+        fetchAuctionLeaderboard(user?.id),
+        getDailyAuctionUsage(token),
+      ]);
+      setEntries(data?.entries ?? []);
+      setMeEntry(data?.me ?? null);
+      setMyRemainingToday(usage.remaining);
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [getToken, user?.id]);
 
   useEffect(() => {
     void loadBoard();
   }, [loadBoard]);
 
-  const toKingEntry = useCallback(
-    (e: AuctionLeaderboardEntry): KingLeaderboardEntry => ({
-      rank: e.rank,
-      userId: e.userId,
-      username: e.displayName,
-      displayName: `${e.displayName} (${e.wins}W-${e.draws}D-${e.losses}L)`,
-      avatar: e.avatar,
-      xp: e.points,
-    }),
-    [],
-  );
-
-  const entries = useMemo(() => entriesRaw.map(toKingEntry), [entriesRaw, toKingEntry]);
-  const top3 = useMemo(
-    () => entries.filter((e) => e.rank >= 1 && e.rank <= 3).slice(0, 3),
-    [entries],
-  );
-  const rest = useMemo(() => {
-    const others = entries.filter((e) => e.rank > 3);
-    return showAll ? others : others.slice(0, 8);
-  }, [entries, showAll]);
-
-  const meEntry = useMemo<KingLeaderboardEntry | null>(() => {
-    if (!meRaw) return null;
-    return toKingEntry(meRaw);
-  }, [meRaw, toKingEntry]);
-
-  const pointsLabel = isAr ? 'نقطة' : 'pts';
-  const youLabel = isAr ? 'أنت' : 'You';
+  const champion = entries[0] ?? null;
   const floatingNavOffset = Math.max(bottomInset, 10) + 64;
-  const listBottom = floatingNavOffset + (meEntry ? 78 : 16);
+  const listBottom = floatingNavOffset + 24;
+
+  const screenBg = isDark ? '#08060F' : '#F4F1FA';
+  const cardBg = isDark ? '#140F24' : '#FFFFFF';
+  const ink = isDark ? '#FFFFFF' : '#1E0E45';
+  const muted = isDark ? 'rgba(255,255,255,0.65)' : '#6B7280';
 
   return (
-    <View style={[styles.root, { backgroundColor: isDark ? '#08060F' : '#F7F5FC' }]}>
+    <View style={[styles.root, { backgroundColor: screenBg }]}>
       <AuctionTopBar
         title={isAr ? 'الترتيب' : 'Ranking'}
         topInset={topInset}
@@ -114,20 +106,15 @@ export function AuctionRankingTab({
         </View>
       ) : entries.length === 0 ? (
         <View style={styles.centerState}>
-          <View
-            style={[
-              styles.emptyCard,
-              { backgroundColor: isDark ? '#140F24' : '#FFFFFF' },
-            ]}
-          >
-            <Ionicons name="trophy-outline" size={42} color="#6A2BD9" />
-            <Text style={[styles.emptyTitle, { color: theme.ink, fontFamily: boldFont }]}>
+          <View style={[styles.emptyCard, { backgroundColor: cardBg }]}>
+            <Ionicons name="trophy-outline" size={44} color="#6A2BD9" />
+            <Text style={[styles.emptyTitle, { color: ink, fontFamily: boldFont }]}>
               {isAr ? 'لا يوجد متصدرون بعد' : 'No rankings yet'}
             </Text>
-            <Text style={[styles.emptySub, { color: theme.muted, fontFamily: mediumFont }]}>
+            <Text style={[styles.emptySub, { color: muted, fontFamily: mediumFont }]}>
               {isAr
-                ? 'ابدأ أول مزاد لك الآن لتتصدر جدول ترتيب المسابقة!'
-                : 'Start your first auction now to climb the leaderboard!'}
+                ? `ابدأ أول مزاد لك الآن (حتى ${DAILY_AUCTION_LIMIT} مباراة يومياً) لتتصدر جدول الترتيب!`
+                : `Start your first auction (up to ${DAILY_AUCTION_LIMIT} matches daily) to climb the table!`}
             </Text>
             <Pressable onPress={onBackToAuction} style={styles.emptyCta}>
               <Text style={[styles.emptyCtaText, { fontFamily: boldFont }]}>
@@ -141,208 +128,311 @@ export function AuctionRankingTab({
           contentContainerStyle={[styles.scroll, { paddingBottom: listBottom }]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Info Banner */}
-          <View style={[styles.infoBox, { backgroundColor: theme.infoBg }]}>
-            <Text
-              style={[
-                styles.infoText,
-                {
-                  color: theme.infoText,
-                  fontFamily: semiBoldFont,
-                  textAlign: isAr ? 'right' : 'left',
-                },
-              ]}
+          {/* #1 Champion Hero Card (Figma 2872:3704) */}
+          {champion ? (
+            <LinearGradient
+              colors={['#4917B8', '#5E24D6']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.heroCard}
             >
-              {isAr
-                ? 'نظام النقاط: الفوز = 3 نقاط • التعادل = 1 نقطة • الخسارة = 0 نقطة'
-                : 'Scoring: Win = 3 pts • Draw = 1 pt • Loss = 0 pts'}
-            </Text>
-            <Ionicons name="information-circle-outline" size={20} color={theme.infoIcon} />
-          </View>
+              {/* Left 2x2 Stats Grid */}
+              <View style={styles.heroStatsGrid}>
+                <View style={styles.heroStatsRow}>
+                  <View style={styles.heroStatTile}>
+                    <Ionicons name="football-outline" size={16} color="#FFFFFF" />
+                    <Text style={[styles.heroStatLabel, { fontFamily: semiBoldFont }]}>
+                      {isAr ? 'أهداف' : 'Goals'}
+                    </Text>
+                    <Text style={[styles.heroStatValue, { fontFamily: boldFont }]}>
+                      {champion.goalsFor}
+                    </Text>
+                  </View>
 
-          {/* Top 3 Podium */}
-          <Text
-            style={[
-              styles.sectionTitle,
-              {
-                color: theme.ink,
-                fontFamily: boldFont,
-                textAlign: isAr ? 'right' : 'left',
-              },
-            ]}
-          >
-            {isAr ? 'متصدرو المزاد الذكي' : 'AI Auction Champions'}
-          </Text>
-          <KingPodium top={top3} theme={theme} pointsLabel={pointsLabel} />
+                  <View style={styles.heroStatTile}>
+                    <Ionicons name="game-controller-outline" size={16} color="#FFFFFF" />
+                    <Text style={[styles.heroStatLabel, { fontFamily: semiBoldFont }]}>
+                      {isAr ? 'لعب' : 'Played'}
+                    </Text>
+                    <Text style={[styles.heroStatValue, { fontFamily: boldFont }]}>
+                      {champion.matchesPlayed}
+                    </Text>
+                  </View>
+                </View>
 
-          {/* Other Participants */}
-          {rest.length > 0 ? (
-            <>
-              <View style={styles.restHead}>
-                <Pressable onPress={() => setShowAll((v) => !v)} hitSlop={8}>
-                  <Text style={[styles.viewAll, { color: theme.primary, fontFamily: semiBoldFont }]}>
-                    {showAll
-                      ? isAr
-                        ? 'عرض أقل'
-                        : 'Show Less'
-                      : isAr
-                        ? 'عرض الكل'
-                        : 'View All'}
-                  </Text>
-                </Pressable>
-                <Text style={[styles.sectionTitle, { color: theme.ink, fontFamily: boldFont, marginTop: 0 }]}>
-                  {isAr ? 'باقي المتنافسين' : 'Other Competitors'}
+                <View style={styles.heroStatsRow}>
+                  <View style={styles.heroStatTile}>
+                    <Ionicons name="flash" size={16} color="#F5C842" />
+                    <Text style={[styles.heroStatLabel, { fontFamily: semiBoldFont }]}>
+                      {isAr ? 'النقاط' : 'Points'}
+                    </Text>
+                    <Text style={[styles.heroStatValue, { fontFamily: boldFont }]}>
+                      {champion.points}
+                    </Text>
+                  </View>
+
+                  <View style={styles.heroStatTile}>
+                    <Ionicons name="shield-outline" size={16} color="#FFFFFF" />
+                    <Text style={[styles.heroStatLabel, { fontFamily: semiBoldFont }]}>
+                      {isAr ? 'متبقي' : 'Left'}
+                    </Text>
+                    <Text style={[styles.heroStatValue, { fontFamily: boldFont }]}>
+                      {resolveRemaining(champion)}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Right #1 Champion Spotlight */}
+              <LinearGradient
+                colors={['rgba(124, 58, 237, 0.55)', 'rgba(67, 20, 165, 0.72)']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.heroChampionBox}
+              >
+                <View style={styles.heroAvatarRing}>
+                  {champion.avatar ? (
+                    <Image
+                      source={{ uri: champion.avatar }}
+                      style={styles.heroAvatarImg}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <Text style={[styles.heroAvatarInitial, { fontFamily: boldFont }]}>
+                      {(champion.displayName || 'A').trim().charAt(0).toUpperCase()}
+                    </Text>
+                  )}
+                </View>
+
+                <Text
+                  numberOfLines={1}
+                  style={[styles.heroChampionName, { fontFamily: boldFont }]}
+                >
+                  {champion.displayName}
                 </Text>
-              </View>
-
-              <View style={styles.list}>
-                {rest.map((entry) => (
-                  <CompetitorRow
-                    key={entry.userId}
-                    entry={entry}
-                    isDark={isDark}
-                    theme={theme}
-                    boldFont={boldFont}
-                    semiBoldFont={semiBoldFont}
-                    regularFont={regularFont}
-                    pointsLabel={pointsLabel}
-                    mine={false}
-                    youLabel={youLabel}
-                  />
-                ))}
-              </View>
-            </>
+                <Text style={[styles.heroChampionRank, { fontFamily: semiBoldFont }]}>
+                  {isAr ? 'المركز الأول' : '1st Place'}
+                </Text>
+              </LinearGradient>
+            </LinearGradient>
           ) : null}
+
+          {/* Purple Column Headers Bar */}
+          <LinearGradient
+            colors={['#4917B8', '#5B21CE']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.tableHeaderBar}
+          >
+            <View style={styles.colPoints}>
+              <Ionicons name="flash" size={14} color="#FFFFFF" />
+              <Text style={[styles.headerColText, { fontFamily: semiBoldFont }]}>
+                {isAr ? 'النقاط' : 'Pts'}
+              </Text>
+            </View>
+            <View style={styles.colStat}>
+              <Ionicons name="shield-outline" size={14} color="#FFFFFF" />
+              <Text style={[styles.headerColText, { fontFamily: semiBoldFont }]}>
+                {isAr ? 'متبقي' : 'Left'}
+              </Text>
+            </View>
+            <View style={styles.colStat}>
+              <Ionicons name="football-outline" size={14} color="#FFFFFF" />
+              <Text style={[styles.headerColText, { fontFamily: semiBoldFont }]}>
+                {isAr ? 'أهداف' : 'Goals'}
+              </Text>
+            </View>
+            <View style={styles.colStat}>
+              <Ionicons name="game-controller-outline" size={14} color="#FFFFFF" />
+              <Text style={[styles.headerColText, { fontFamily: semiBoldFont }]}>
+                {isAr ? 'لعب' : 'Play'}
+              </Text>
+            </View>
+            <View style={styles.colUserHeader}>
+              <Ionicons name="person" size={14} color="#FFFFFF" />
+              <Text style={[styles.headerColText, { fontFamily: semiBoldFont }]}>
+                {isAr ? 'المستخدم' : 'User'}
+              </Text>
+            </View>
+            <View style={styles.colRank}>
+              <Text style={[styles.headerHash, { fontFamily: boldFont }]}>#</Text>
+              <Text style={[styles.headerColText, { fontFamily: semiBoldFont }]}>
+                {isAr ? 'المركز' : 'Rank'}
+              </Text>
+            </View>
+          </LinearGradient>
+
+          {/* Main White Table Card */}
+          <View style={[styles.tableCard, { backgroundColor: cardBg }]}>
+            {entries.map((entry) => {
+              const isMe = Boolean(user?.id && entry.userId === user.id);
+              return (
+                <LeaderboardTableRow
+                  key={entry.userId}
+                  entry={entry}
+                  remaining={resolveRemaining(entry, isMe ? myRemainingToday : undefined)}
+                  isMe={isMe}
+                  isDark={isDark}
+                  isAr={isAr}
+                  ink={ink}
+                  boldFont={boldFont}
+                  semiBoldFont={semiBoldFont}
+                  regularFont={regularFont}
+                />
+              );
+            })}
+
+            {/* Pinned "أنت" row at bottom if user is not already inside top entries */}
+            {meEntry && !entries.some((e) => e.userId === meEntry.userId) ? (
+              <LeaderboardTableRow
+                entry={meEntry}
+                remaining={resolveRemaining(meEntry, myRemainingToday)}
+                isMe
+                isDark={isDark}
+                isAr={isAr}
+                ink={ink}
+                boldFont={boldFont}
+                semiBoldFont={semiBoldFont}
+                regularFont={regularFont}
+              />
+            ) : null}
+          </View>
         </ScrollView>
       )}
-
-      {/* Pinned "You" Row */}
-      {meEntry ? (
-        <View
-          pointerEvents="box-none"
-          style={[styles.meWrap, { bottom: floatingNavOffset + 6 }]}
-        >
-          <CompetitorRow
-            entry={meEntry}
-            isDark={isDark}
-            theme={theme}
-            boldFont={boldFont}
-            semiBoldFont={semiBoldFont}
-            regularFont={regularFont}
-            pointsLabel={pointsLabel}
-            mine
-            youLabel={youLabel}
-          />
-        </View>
-      ) : null}
     </View>
   );
 }
 
-function CompetitorRow({
+function LeaderboardTableRow({
   entry,
+  remaining,
+  isMe,
   isDark,
-  theme,
+  isAr,
+  ink,
   boldFont,
   semiBoldFont,
-  regularFont,
-  pointsLabel,
-  mine,
-  youLabel,
 }: {
-  entry: KingLeaderboardEntry;
+  entry: AuctionLeaderboardEntry;
+  remaining: number;
+  isMe: boolean;
   isDark: boolean;
-  theme: ReturnType<typeof getKingPlayTheme>;
+  isAr: boolean;
+  ink: string;
   boldFont: string;
   semiBoldFont: string;
   regularFont: string;
-  pointsLabel: string;
-  mine: boolean;
-  youLabel: string;
 }) {
-  const name = mine ? youLabel : entry.displayName || entry.username || '—';
-  const handle = entry.username ? `@${entry.username.replace(/^@/, '')}` : '';
-  const initial = (entry.displayName || entry.username || 'A').trim().charAt(0).toUpperCase();
+  const isFirst = entry.rank === 1;
+  const isSecond = entry.rank === 2;
+  const isThird = entry.rank === 3;
+
+  const rowBg = isMe
+    ? '#4B1FA3'
+    : isFirst
+      ? isDark
+        ? 'rgba(106, 43, 217, 0.28)'
+        : '#EAE0FD'
+      : 'transparent';
+
+  const textColor = isMe ? '#FFFFFF' : ink;
+  const statColor = isMe ? 'rgba(255,255,255,0.92)' : ink;
+
+  const rankBadgeBg = isMe
+    ? 'rgba(255,255,255,0.18)'
+    : isFirst
+      ? '#F5B301'
+      : isSecond
+        ? '#CBD5E1'
+        : isThird
+          ? '#B87333'
+          : isDark
+            ? 'rgba(168,85,247,0.18)'
+            : '#F1EAFF';
+
+  const rankTextColor = isMe
+    ? '#FFFFFF'
+    : isFirst || isSecond
+      ? '#1E0E45'
+      : isThird
+        ? '#FFFFFF'
+        : isDark
+          ? '#DDD6FE'
+          : '#4B1FA3';
+
+  const pointsPillBg = isMe
+    ? '#7C3AED'
+    : isFirst
+      ? '#CBB6FA'
+      : isDark
+        ? 'rgba(168,85,247,0.22)'
+        : '#EFE7FF';
+
+  const pointsTextColor = isMe ? '#FFFFFF' : isDark ? '#EDE9FE' : '#2E1065';
+  const displayName = isMe ? (isAr ? 'أنت' : 'You') : entry.displayName;
+  const initial = (entry.displayName || 'A').trim().charAt(0).toUpperCase();
 
   return (
-    <View
-      style={[
-        styles.row,
-        mine
-          ? { backgroundColor: '#4B1FA3' }
-          : {
-              backgroundColor: isDark ? '#140F24' : '#FFFFFF',
-              borderWidth: 1,
-              borderColor: isDark ? 'rgba(168,85,247,0.18)' : '#E5E0F5',
-            },
-      ]}
-    >
-      <View style={styles.pointsStack}>
-        <Text
-          style={[
-            styles.pointsVal,
-            { color: mine ? '#FFFFFF' : theme.primary, fontFamily: boldFont },
-          ]}
-        >
-          {entry.xp.toLocaleString('en-US')}
-        </Text>
-        <Text
-          style={[
-            styles.pointsUnit,
-            { color: mine ? 'rgba(255,255,255,0.75)' : theme.muted, fontFamily: regularFont },
-          ]}
-        >
-          {pointsLabel}
+    <View style={[styles.tableRow, { backgroundColor: rowBg }]}>
+      {/* Points Pill */}
+      <View style={styles.colPoints}>
+        <View style={[styles.pointsPill, { backgroundColor: pointsPillBg }]}>
+          <Text style={[styles.pointsPillText, { color: pointsTextColor, fontFamily: boldFont }]}>
+            {entry.points}
+          </Text>
+        </View>
+      </View>
+
+      {/* Remaining Today */}
+      <View style={styles.colStat}>
+        <Text style={[styles.statNum, { color: statColor, fontFamily: semiBoldFont }]}>
+          {remaining}
         </Text>
       </View>
 
-      <View style={styles.identityWrap}>
-        <View style={styles.nameCol}>
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.rowName,
-              { color: mine ? '#FFFFFF' : theme.ink, fontFamily: boldFont },
-            ]}
-          >
-            {name}
-          </Text>
-          {handle ? (
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.rowHandle,
-                { color: mine ? 'rgba(255,255,255,0.72)' : theme.muted, fontFamily: regularFont },
-              ]}
-            >
-              {handle}
-            </Text>
-          ) : null}
-        </View>
+      {/* Goals */}
+      <View style={styles.colStat}>
+        <Text style={[styles.statNum, { color: statColor, fontFamily: semiBoldFont }]}>
+          {entry.goalsFor}
+        </Text>
+      </View>
 
+      {/* Played */}
+      <View style={styles.colStat}>
+        <Text style={[styles.statNum, { color: statColor, fontFamily: semiBoldFont }]}>
+          {entry.matchesPlayed}
+        </Text>
+      </View>
+
+      {/* User Name + Avatar */}
+      <View style={styles.colUser}>
+        <Text
+          numberOfLines={1}
+          style={[styles.userName, { color: textColor, fontFamily: boldFont }]}
+        >
+          {displayName}
+        </Text>
         <View
           style={[
             styles.avatarCircle,
-            { backgroundColor: mine ? 'rgba(255,255,255,0.2)' : '#E9D5FF' },
+            { backgroundColor: isMe ? 'rgba(255,255,255,0.22)' : '#E9D5FF' },
           ]}
         >
           {entry.avatar ? (
             <Image source={{ uri: entry.avatar }} style={styles.avatarImg} contentFit="cover" />
           ) : (
-            <Text style={[styles.avatarInitial, { color: mine ? '#FFFFFF' : '#4B1FA3', fontFamily: boldFont }]}>
-              {initial}
-            </Text>
+            <Ionicons name="person" size={16} color={isMe ? '#FFFFFF' : '#6A2BD9'} />
           )}
         </View>
+      </View>
 
-        <Text
-          style={[
-            styles.rankNum,
-            { color: mine ? '#FFFFFF' : theme.ink, fontFamily: semiBoldFont },
-          ]}
-        >
-          {entry.rank > 0 ? `#${entry.rank}` : '—'}
-        </Text>
+      {/* Rank Square Badge */}
+      <View style={styles.colRank}>
+        <View style={[styles.rankSquare, { backgroundColor: rankBadgeBg }]}>
+          <Text style={[styles.rankSquareText, { color: rankTextColor, fontFamily: boldFont }]}>
+            {entry.rank > 0 ? entry.rank : '—'}
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -387,115 +477,200 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   scroll: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    gap: 14,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    gap: 12,
   },
-  infoBox: {
+  heroCard: {
+    borderRadius: 20,
+    padding: 12,
+    flexDirection: 'row',
+    direction: 'ltr',
+    gap: 10,
+    shadowColor: '#4917B8',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 12,
+    elevation: 5,
+  },
+  heroStatsGrid: {
+    flex: 1,
+    gap: 8,
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  heroStatTile: {
+    flex: 1,
+    backgroundColor: 'rgba(255,255,255,0.12)',
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    flexDirection: 'row',
+    paddingVertical: 9,
+    paddingHorizontal: 6,
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 10,
-  },
-  infoText: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 18,
-  },
-  periodRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  periodChip: {
-    flex: 1,
-    height: 40,
-    borderRadius: 12,
+    justifyContent: 'center',
+    gap: 2,
     borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+  },
+  heroStatLabel: {
+    color: 'rgba(255,255,255,0.82)',
+    fontSize: 10,
+  },
+  heroStatValue: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  heroChampionBox: {
+    width: '46%',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    gap: 5,
+  },
+  heroAvatarRing: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 2.5,
+    borderColor: '#F5C842',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  heroAvatarImg: {
+    width: '100%',
+    height: '100%',
+  },
+  heroAvatarInitial: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '800',
+  },
+  heroChampionName: {
+    color: '#F5C842',
+    fontSize: 15,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  heroChampionRank: {
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: 11,
+  },
+  tableHeaderBar: {
+    borderRadius: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    direction: 'ltr',
+    alignItems: 'center',
+  },
+  headerColText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    marginTop: 2,
+  },
+  headerHash: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    lineHeight: 15,
+  },
+  tableCard: {
+    borderRadius: 20,
+    padding: 8,
+    gap: 5,
+    shadowColor: '#2E1065',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    direction: 'ltr',
+    alignItems: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+  },
+  colPoints: {
+    width: 50,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  restHead: {
-    flexDirection: 'row',
+  colStat: {
+    width: 36,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 6,
+    justifyContent: 'center',
   },
-  viewAll: {
-    fontSize: 13,
+  colUserHeader: {
+    flex: 1,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    paddingRight: 8,
   },
-  list: {
-    gap: 8,
-  },
-  row: {
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  pointsStack: {
-    alignItems: 'flex-start',
-  },
-  pointsVal: {
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  pointsUnit: {
-    fontSize: 11,
-  },
-  identityWrap: {
+  colUser: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 10,
-    marginLeft: 12,
+    gap: 7,
+    paddingRight: 6,
   },
-  nameCol: {
-    flex: 1,
-    alignItems: 'flex-end',
+  colRank: {
+    width: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  rowName: {
-    fontSize: 14,
+  pointsPill: {
+    minWidth: 42,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pointsPillText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  statNum: {
+    fontSize: 13,
     fontWeight: '700',
   },
-  rowHandle: {
-    fontSize: 11,
+  userName: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'right',
   },
   avatarCircle: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarImg: {
-    width: 38,
-    height: 38,
+    width: 32,
+    height: 32,
   },
-  avatarInitial: {
-    fontSize: 15,
-    fontWeight: '700',
+  rankSquare: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  rankNum: {
-    minWidth: 28,
-    textAlign: 'center',
-    fontSize: 13,
-  },
-  meWrap: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    zIndex: 15,
+  rankSquareText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
 });

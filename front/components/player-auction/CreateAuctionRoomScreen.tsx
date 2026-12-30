@@ -122,7 +122,7 @@ export function CreateAuctionRoomScreen({ joinCode }: CreateAuctionRoomScreenPro
           roomCode: activeRoom.code,
           opponentName:
             activeRoom.host.userId === myUserId
-              ? activeRoom.guest?.name || 'AI Bot'
+              ? activeRoom.guest?.name || ''
               : activeRoom.host.name,
           mode: 'real',
           skipMatchmaking: '1',

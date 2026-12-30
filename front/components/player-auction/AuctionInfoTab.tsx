@@ -91,7 +91,7 @@ export function AuctionInfoTab({
           </Text>
         </View>
 
-        {/* Card 2: كل يوم 10 مباريات */}
+        {/* Card 2: كل يوم 30 مباراة */}
         <View style={styles.whiteCard}>
           <View style={styles.calendarArtWrap}>
             <LinearGradient colors={['#8B5CF6', '#6A2BD9']} style={styles.calendarTopBar}>
@@ -99,14 +99,14 @@ export function AuctionInfoTab({
               <View style={styles.calendarRing} />
             </LinearGradient>
             <View style={styles.calendarBody}>
-              <Text style={[styles.calendarNum, { fontFamily: boldFont }]}>10</Text>
+              <Text style={[styles.calendarNum, { fontFamily: boldFont }]}>30</Text>
             </View>
             <View style={styles.calendarBallBadge}>
               <Ionicons name="football" size={30} color="#24104E" />
             </View>
           </View>
           <Text style={[styles.cardPurpleTitle, { fontFamily: boldFont }]}>
-            {isAr ? 'كل يوم 10 مباريات' : '10 Matches Every Day'}
+            {isAr ? 'كل يوم 30 مباراة' : '30 Matches Every Day'}
           </Text>
           <Text style={[styles.cardMutedSub, { fontFamily: mediumFont }]}>
             {isAr

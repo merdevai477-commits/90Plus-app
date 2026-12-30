@@ -51,7 +51,7 @@ export default function PlayerAuctionPlayRoute() {
         durationMinutes={durationMin}
         roomCode={typeof params.roomCode === 'string' ? params.roomCode : undefined}
         skipMatchmaking={params.skipMatchmaking === '1'}
-        initialOpponentName={typeof params.opponentName === 'string' && params.opponentName ? params.opponentName : 'AI Bot'}
+        initialOpponentName={typeof params.opponentName === 'string' && params.opponentName ? params.opponentName : undefined}
       />
     </>
   );

@@ -5,6 +5,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 
 import type { AuctionMatchContext, AuctionMode } from './auctionTypes';
+import { pickAuctionRivalPersona, resolveRivalDisplayName } from './auctionRivalPersonas';
 import { auctionSocket, type LiveMatchedPayload } from '../../services/auctionSocket';
 import { AuctionTopBar } from './AuctionTopBar';
 
@@ -84,7 +85,8 @@ export function AuctionMatchmakingStep({
     if (mode === 'ai') {
       auctionSocket.cancelMatch();
       const timer = setTimeout(() => {
-        onMatched('ai', 'AI Bot', false);
+        const rival = pickAuctionRivalPersona();
+        onMatched('ai', isAr ? rival.nameAr : rival.nameEn, false);
       }, 1500);
       return () => clearTimeout(timer);
     }
@@ -94,7 +96,11 @@ export function AuctionMatchmakingStep({
     const offMatched = auctionSocket.on<LiveMatchedPayload>('auction:matched', (payload) => {
       if (settled) return;
       settled = true;
-      onMatched(payload.mode, payload.opponent.name, payload.mode === 'ai', payload);
+      const oppName =
+        payload.mode === 'ai'
+          ? resolveRivalDisplayName(payload.opponent.name, isAr, payload.sessionId).name
+          : payload.opponent.name;
+      onMatched(payload.mode, oppName, payload.mode === 'ai', payload);
     });
 
     if (match) {
@@ -124,7 +130,8 @@ export function AuctionMatchmakingStep({
       if (settled) return;
       settled = true;
       auctionSocket.cancelMatch();
-      onMatched('ai', 'AI Bot', true);
+      const rival = pickAuctionRivalPersona();
+      onMatched('ai', isAr ? rival.nameAr : rival.nameEn, true);
     }, 4800);
 
     return () => {
