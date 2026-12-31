@@ -910,6 +910,8 @@ export function AuctionBiddingStep({
     const delay = baseDelay + jitter;
     const timer = setTimeout(() => {
       if (settlingRef.current) return;
+      const userWonCount = userSquad.filter((p) => p.paidPrice > 0).length;
+      const opponentWonCount = opponentSquad.filter((p) => p.paidPrice > 0).length;
       const oppBid = computeOpponentBid({
         player: currentPlayer,
         currentBid,
@@ -918,6 +920,8 @@ export function AuctionBiddingStep({
         opponentSquadSize: opponentSquad.length,
         opponentSquad,
         userBudget,
+        userWonCount,
+        opponentWonCount,
         roundIdx,
         initialBudget,
         minIncrement: minInc,
@@ -1042,6 +1046,8 @@ export function AuctionBiddingStep({
       settleCurrentRound('opponent');
     } else if (currentBidder === null) {
       // Let opponent take at base price if they want, else skip
+      const userWonCount = userSquad.filter((p) => p.paidPrice > 0).length;
+      const opponentWonCount = opponentSquad.filter((p) => p.paidPrice > 0).length;
       const oppBid = computeOpponentBid({
         player: currentPlayer,
         currentBid: scaledBasePrice,
@@ -1050,6 +1056,8 @@ export function AuctionBiddingStep({
         opponentSquadSize: opponentSquad.length,
         opponentSquad,
         userBudget,
+        userWonCount,
+        opponentWonCount,
         roundIdx,
         initialBudget,
         minIncrement: minInc,

@@ -14,7 +14,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useAuth } from '@clerk/clerk-expo';
 
 import { useTranslation } from '../../src/i18n';
@@ -56,12 +56,14 @@ export default function PlayerAuctionHomeScreen() {
   const startingMatchRef = useRef(false);
   const adsEnabled = useAppFeaturesStore((s) => s.adsEnabled);
 
-  // Preload interstitial ad as soon as user enters the auction hub or remote ads flag flips on
-  useEffect(() => {
-    if (adsEnabled) {
-      preloadAuctionInterstitial();
-    }
-  }, [adsEnabled]);
+  // Preload interstitial ad whenever the auction hub is focused & remote ads flag is on
+  useFocusEffect(
+    useCallback(() => {
+      if (adsEnabled) {
+        preloadAuctionInterstitial();
+      }
+    }, [adsEnabled]),
+  );
 
   // Proportional hero height matching Figma 430x445 exactly
   const heroHeight = useMemo(

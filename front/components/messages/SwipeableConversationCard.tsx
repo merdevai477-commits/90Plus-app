@@ -373,7 +373,13 @@ export const SwipeableConversationCard = memo(function SwipeableConversationCard
                           ? isAr
                             ? 'تم حذف الرسالة'
                             : 'Message deleted'
-                          : lastMsgObj?.text || (isAr ? 'ابدأ المحادثة الآن...' : 'Start chatting...')}
+                          : lastMsgObj?.text?.startsWith('[img:')
+                            ? (() => {
+                                const newlineIdx = lastMsgObj.text.indexOf('\n');
+                                const cap = newlineIdx >= 0 ? lastMsgObj.text.slice(newlineIdx + 1).trim() : '';
+                                return cap ? `🖼️ ${cap}` : isAr ? '🖼️ صورة' : '🖼️ Image';
+                              })()
+                            : lastMsgObj?.text || (isAr ? 'ابدأ المحادثة الآن...' : 'Start chatting...')}
                     </Text>
                   </View>
                 )}

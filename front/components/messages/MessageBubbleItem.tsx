@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -29,6 +30,21 @@ import {
 } from '../../stores/useMessagesStore';
 
 export const REACTION_EMOJIS = ['❤️', '😂', '😮', '😢', '🔥', '👍'] as const;
+
+const CHAT_IMAGE_PREFIX_RE = /^\[img:(https?:\/\/[^\]]+)\](?:\n([\s\S]*))?$/;
+
+export function parseChatImageMessage(raw?: string | null): {
+  imageUrl: string | null;
+  caption: string;
+} {
+  if (!raw) return { imageUrl: null, caption: '' };
+  const match = CHAT_IMAGE_PREFIX_RE.exec(raw.trim());
+  if (!match) return { imageUrl: null, caption: raw };
+  return {
+    imageUrl: match[1],
+    caption: (match[2] ?? '').trim(),
+  };
+}
 
 export interface BubbleAnchor {
   x: number;
@@ -170,24 +186,54 @@ const BubbleCard = memo(function BubbleCard({
               ? isAr
                 ? 'تم حذف الرسالة'
                 : 'Message deleted'
-              : message.replyTo.text}
+              : (() => {
+                  const parsedReply = parseChatImageMessage(message.replyTo.text);
+                  if (!parsedReply.imageUrl) return message.replyTo.text;
+                  return parsedReply.caption
+                    ? `🖼️ ${parsedReply.caption}`
+                    : isAr
+                      ? '🖼️ صورة'
+                      : '🖼️ Image';
+                })()}
           </Text>
         </Pressable>
       ) : null}
 
+      {(() => {
+        const { imageUrl, caption } = parseChatImageMessage(message.text);
+        if (!imageUrl) return null;
+        return (
+          <View style={styles.sharedImgWrap}>
+            <Image
+              source={{ uri: imageUrl }}
+              style={styles.sharedImg}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+            />
+          </View>
+        );
+      })()}
+
       <View style={[styles.msgInner, { flexDirection: rowDir }]}>
-        <Text
-          style={[
-            styles.msgText,
-            {
-              fontFamily: fonts.medium,
-              color: isMe ? colors.outgoingText : colors.incomingText,
-              textAlign: isAr ? 'right' : 'left',
-            },
-          ]}
-        >
-          {message.text}
-        </Text>
+        {(() => {
+          const { imageUrl, caption } = parseChatImageMessage(message.text);
+          const displayBody = imageUrl ? caption : message.text;
+          if (!displayBody) return null;
+          return (
+            <Text
+              style={[
+                styles.msgText,
+                {
+                  fontFamily: fonts.medium,
+                  color: isMe ? colors.outgoingText : colors.incomingText,
+                  textAlign: isAr ? 'right' : 'left',
+                },
+              ]}
+            >
+              {displayBody}
+            </Text>
+          );
+        })()}
         <View style={[styles.metaInline, { flexDirection: rowDir }]}>
           <Text
             style={[
@@ -895,5 +941,17 @@ const styles = StyleSheet.create({
   },
   groupSenderName: {
     fontSize: 12,
+  },
+  sharedImgWrap: {
+    width: 224,
+    height: 296,
+    borderRadius: 14,
+    overflow: 'hidden',
+    marginBottom: 6,
+    backgroundColor: 'rgba(0,0,0,0.14)',
+  },
+  sharedImg: {
+    width: '100%',
+    height: '100%',
   },
 });

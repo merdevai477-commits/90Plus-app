@@ -406,6 +406,8 @@ export function computeOpponentBid(params: {
   opponentSquadSize: number;
   opponentSquad?: AuctionPlayer[];
   userBudget?: number;
+  userWonCount?: number;
+  opponentWonCount?: number;
   roundIdx?: number;
   initialBudget?: number;
   minIncrement?: number;
@@ -418,6 +420,8 @@ export function computeOpponentBid(params: {
     opponentSquadSize,
     opponentSquad,
     userBudget,
+    userWonCount = 0,
+    opponentWonCount = 0,
     roundIdx = 0,
     initialBudget = INITIAL_BUDGET,
     minIncrement = MIN_BID_INCREMENT,
@@ -427,22 +431,22 @@ export function computeOpponentBid(params: {
 
   const remainingSlots = Math.max(1, SQUAD_TARGET_SIZE - opponentSquadSize);
   const budgetScale = initialBudget / BASE_BUDGET_REFERENCE;
-  // Reserve enough budget for remaining slots so rival manages its budget (e.g. 300M) realistically
-  const reservePerSlot = Math.max(minIncrement * 3, Math.round(initialBudget * 0.045));
+  // Reserve enough budget for remaining slots so rival manages its budget realistically
+  const reservePerSlot = Math.max(minIncrement * 3, Math.round(initialBudget * 0.04));
   const maxAffordable = opponentBudget - (remainingSlots - 1) * reservePerSlot;
   if (maxAffordable <= 0) return null;
 
   const scaledBase = Math.max(minIncrement, Math.round((player.basePrice * budgetScale) / minIncrement) * minIncrement);
 
-  // 1. Realistic positional value ceilings (out of 100M budget, scaled by initialBudget):
-  //    GK: 8–14M, DEF: 7–15M, MID: 9–20M, FWD: 11–26M
+  // 1. Balanced positional value ceilings (out of 100M base, scaled by budgetScale)
+  //    Tuned so human players can win stars at fair prices without draining their whole budget early.
   const posCeilingBase: Record<AuctionPositionGroup, number> = {
-    GK: 12_000_000,
-    DEF: 13_000_000,
-    MID: 17_000_000,
-    FWD: 22_000_000,
+    GK: 10_000_000,
+    DEF: 11_000_000,
+    MID: 14_000_000,
+    FWD: 18_000_000,
   };
-  const ratingBonusM = Math.max(-3, Math.min(6, (player.rating - 84) * 0.9));
+  const ratingBonusM = Math.max(-3, Math.min(5, (player.rating - 84) * 0.75));
   let fairCeiling = Math.round(((posCeilingBase[player.group] + ratingBonusM * 1_000_000) * budgetScale) / minIncrement) * minIncrement;
 
   // 2. Positional need adjustment
@@ -452,49 +456,56 @@ export function computeOpponentBid(params: {
     const quota = GROUP_QUOTA[player.group] ?? 3;
     const needed = quota - ownedInGroup;
     if (needed <= 0) {
-      needMultiplier = 0.55; // Already filled this line — let user overpay
+      needMultiplier = 0.5; // Already filled this line — let user win cheaply
     } else if (player.group === 'GK' && ownedInGroup === 0) {
-      needMultiplier = 1.08;
+      needMultiplier = 1.05;
     } else if (player.position === 'ST' && needed > 0) {
-      needMultiplier = 1.12;
+      needMultiplier = 1.08;
     }
   }
 
-  // 3. Budget awareness vs user (pressures gently when richer; disciplined when poorer)
+  // 3. Anti-snowball & human-like pacing:
+  //    - If AI already won more rounds than user, ease off so it doesn't sweep all late attackers
+  //    - If user is low on budget in late rounds, AI doesn't ruthlessly outbid every remaining star
   let pressureMultiplier = 1.0;
-  if (typeof userBudget === 'number' && userBudget > 0) {
-    if (opponentBudget > userBudget * 1.2) {
-      pressureMultiplier = 1.08;
-    } else if (opponentBudget < userBudget * 0.8) {
-      pressureMultiplier = 0.88;
-    }
+  if (opponentWonCount > userWonCount) {
+    pressureMultiplier *= 0.82;
+  } else if (userWonCount >= opponentWonCount + 3) {
+    pressureMultiplier *= 1.06;
+  }
+  if (typeof userBudget === 'number' && userBudget > 0 && opponentBudget < userBudget * 0.75) {
+    pressureMultiplier *= 0.88;
+  }
+  // Early-round human impulse: AI occasionally spends slightly more on rounds 0-3 instead of hoarding everything for rounds 7-10
+  if (roundIdx <= 3 && player.rating >= 86) {
+    pressureMultiplier *= 1.05;
   }
 
-  // Deterministic per-player taste variance (+/- 7%) so rival feels human & strategic
-  const tasteSeed = ((player.rating * 13 + player.number * 7) % 15) / 100 - 0.07;
+  // Deterministic per-player taste variance (+/- 8%) so rival feels human & varied
+  const tasteSeed = ((player.rating * 13 + player.number * 7) % 17) / 100 - 0.08;
   const targetMax =
     Math.round((fairCeiling * needMultiplier * pressureMultiplier * (1 + tasteSeed)) / minIncrement) *
     minIncrement;
 
-  // Never spend more than 28% of remaining budget on one player unless final 2 slots
+  // Never spend more than 24% of remaining budget on one player unless final 2 slots
   const singlePlayerShareCap =
     remainingSlots <= 2
       ? maxAffordable
-      : Math.round((opponentBudget * (player.rating >= 90 ? 0.28 : 0.22)) / minIncrement) * minIncrement;
+      : Math.round((opponentBudget * (player.rating >= 90 ? 0.24 : 0.19)) / minIncrement) * minIncrement;
 
   const cap = Math.min(maxAffordable, Math.max(scaledBase, Math.min(targetMax, singlePlayerShareCap)));
 
-  // Selective opening pass on lower-rated or already-filled positions
-  if (currentBidder === null && (player.rating <= 82 || needMultiplier < 0.8) && Math.random() < 0.28) {
+  // Selective opening pass so user gets genuine bargain steals on some rounds
+  if (currentBidder === null && (player.rating <= 84 || needMultiplier < 0.8 || opponentWonCount > userWonCount) && Math.random() < 0.34) {
     return null;
   }
 
-  // Calm, disciplined +1M increments (rare +2M only on 91+ superstars well below cap)
+  // Disciplined +1 step increments (rare +2 only on 92+ icons well below cap)
   const shouldDoubleJump =
     currentBidder !== null &&
-    player.rating >= 91 &&
-    currentBid + minIncrement * 2 <= cap * 0.72 &&
-    Math.random() < 0.22;
+    player.rating >= 92 &&
+    currentBid + minIncrement * 2 <= cap * 0.65 &&
+    Math.random() < 0.15;
   const step = shouldDoubleJump ? minIncrement * 2 : minIncrement;
 
   const nextBid = currentBidder === null ? scaledBase : currentBid + step;
@@ -505,10 +516,10 @@ export function computeOpponentBid(params: {
     return null;
   }
 
-  // Logical fold curve when user pushes price near rival's fair valuation ceiling
+  // Earlier, natural fold curve when user pushes price into upper valuation zone
   const ratio = nextBid / Math.max(1, cap);
-  if (currentBidder !== null && ratio > 0.84) {
-    const foldChance = Math.min(0.55, (ratio - 0.8) * 1.8);
+  if (currentBidder !== null && ratio > 0.68) {
+    const foldChance = Math.min(0.68, (ratio - 0.64) * 1.9);
     if (Math.random() < foldChance) {
       return null;
     }
@@ -556,7 +567,7 @@ export function pickCompensationPlayer(params: {
   if (bucket.length > 0) {
     // Pick from the lower-rated end of the bucket so upcoming star rounds remain intact
     const picked = bucket[Math.floor(Math.random() * Math.min(2, bucket.length))];
-    const lowerRating = Math.max(72, Math.min(picked.rating, wonPlayer.rating - 4));
+    const lowerRating = Math.max(75, Math.min(picked.rating, wonPlayer.rating - 3));
     return {
       ...picked,
       rating: lowerRating,
@@ -572,7 +583,7 @@ export function pickCompensationPlayer(params: {
     number: ((wonPlayer.number + 12) % 35) + 1,
     position: wonPlayer.position,
     group: wonPlayer.group,
-    rating: Math.max(72, wonPlayer.rating - 7),
+    rating: Math.max(75, wonPlayer.rating - 4),
     basePrice: 2_000_000,
     photo: null,
   };
@@ -724,17 +735,19 @@ export function simulateAuctionMatch(
   const opponentBreakdown = computeSquadBreakdown(opponentSquad, false);
 
   const initBud = Math.max(1, budgets?.initialBudget ?? INITIAL_BUDGET);
-  // Small efficiency tie-breaker (max +2.0) so hoarding unused budget never beats a stronger XI
-  const userCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.userBudget / initBud)) * 2.0 : 0;
-  const oppCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.opponentBudget / initBud)) * 2.0 : 0;
+  // Tiny budget tie-breaker (max +0.6) so hoarding unspent money never beats a better XI
+  const userCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.userBudget / initBud)) * 0.6 : 0;
+  const oppCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.opponentBudget / initBud)) * 0.6 : 0;
 
   // Weighted tactical strength: Overall (55%) + Attack (20%) + Midfield (15%) + Defense (10%)
+  // Plus a slight home-manager tactical edge (+0.7) for the human user on evenly matched squads
   const userTacticalPower =
     userBreakdown.overall * 0.55 +
     userBreakdown.attack * 0.2 +
     userBreakdown.midfield * 0.15 +
     userBreakdown.defense * 0.1 +
-    userCoinBonus;
+    userCoinBonus +
+    0.7;
   const oppTacticalPower =
     opponentBreakdown.overall * 0.55 +
     opponentBreakdown.attack * 0.2 +
@@ -742,8 +755,8 @@ export function simulateAuctionMatch(
     opponentBreakdown.defense * 0.1 +
     oppCoinBonus;
 
-  // Slight match-day form variance (+/- 1.4 OVR) so close squads produce exciting, unpredictable outcomes
-  const matchDaySwing = (Math.random() - 0.5) * 2.8;
+  // Slight match-day form variance (+/- 1.6 OVR) for exciting, realistic outcomes
+  const matchDaySwing = (Math.random() - 0.5) * 3.2;
   const diff = userTacticalPower - oppTacticalPower + matchDaySwing;
 
   const pickOne = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];

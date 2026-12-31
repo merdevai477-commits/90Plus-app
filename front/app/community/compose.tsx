@@ -84,7 +84,7 @@ function ComposeScreenInner() {
   const { colors, isDark } = useCommunityTheme();
   const getToken = useCommunityToken();
   const me = useCommunityMe();
-  const params = useLocalSearchParams<{ restore?: string; photo?: string; edit?: string; poll?: string }>();
+  const params = useLocalSearchParams<{ restore?: string; photo?: string; text?: string; edit?: string; poll?: string }>();
   const editId = typeof params.edit === 'string' && params.edit ? params.edit : null;
   const editing = !!editId;
   const existing = editId ? findPost(qc, editId) : undefined;
@@ -104,7 +104,8 @@ function ComposeScreenInner() {
   const [text, setText] = useState(() => {
     const pending = usePublishStore.getState().pending.find((x) => x.clientId === params.restore);
     if (pending) return pending.content;
-    return existing?.content ?? '';
+    if (existing?.content) return existing.content;
+    return typeof params.text === 'string' && params.text ? params.text : '';
   });
   const [options, setOptions] = useState<string[]>(() => {
     const pending = usePublishStore.getState().pending.find((x) => x.clientId === params.restore);
@@ -173,6 +174,22 @@ function ComposeScreenInner() {
     if (params.photo === '1' && !params.restore) {
       const id = setTimeout(() => void pickImage(), 250);
       return () => clearTimeout(id);
+    }
+    if (
+      typeof params.photo === 'string' &&
+      params.photo.length > 4 &&
+      params.photo !== '1' &&
+      !params.restore
+    ) {
+      const slot = nextImageSlot(clientId);
+      if (slot != null) {
+        startImageUpload(getToken, imageDraftKey(clientId, slot), {
+          uri: params.photo,
+          width: 1080,
+          height: 1440,
+        });
+      }
+      return;
     }
     const id = setTimeout(() => inputRef.current?.focus(), 350);
     return () => clearTimeout(id);

@@ -15,6 +15,7 @@ import { useAuth } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 
+import { uploadCommunityImage } from '../../services/community.api';
 import { MessagesApi, type DmConversationDTO } from '../../services/messagesApi';
 import { toastManager } from '../../services/toastManager';
 
@@ -154,14 +155,17 @@ export function AuctionFormationStep({
     setBusy(true);
     try {
       const uri = await captureFormationImage(pitchRef);
+      const shortCaption = isAr
+        ? `تشكيلتي في المزاد الذكي (${matchTitle}) • النتيجة ${scoreLabel} ⚽🏆 #90Plus`
+        : `My AI Auction XI (${matchTitle}) • Score ${scoreLabel} ⚽🏆 #90Plus`;
       router.push({
         pathname: '/community/compose',
-        params: uri ? { photo: uri } : {},
+        params: uri ? { photo: uri, text: shortCaption } : { text: shareText },
       } as never);
     } finally {
       setBusy(false);
     }
-  }, [router]);
+  }, [isAr, matchTitle, router, scoreLabel, shareText]);
 
   const handleOpenChatPicker = useCallback(
     async (kind: 'DIRECT' | 'GROUP') => {
@@ -186,20 +190,41 @@ export function AuctionFormationStep({
       if (sendingChatId) return;
       setSendingChatId(conv.id);
       try {
+        let messageText = shareText;
+        const capturedUri = await captureFormationImage(pitchRef);
+        if (capturedUri) {
+          try {
+            const { promise } = uploadCommunityImage(getToken, {
+              uri: capturedUri,
+              mimeType: 'image/png',
+              name: `auction-lineup-${Date.now()}.png`,
+            });
+            const uploaded = await promise;
+            if (uploaded?.url) {
+              const caption = isAr
+                ? `تشكيلتي في المزاد (${matchTitle}) • ${scoreLabel}`
+                : `My Auction XI (${matchTitle}) • ${scoreLabel}`;
+              messageText = `[img:${uploaded.url}]\n${caption}`;
+            }
+          } catch {
+            // Fall back to text share if upload fails
+          }
+        }
+
         await MessagesApi.sendMessage(getToken, conv.id, {
           clientMessageId: `auction-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          text: shareText,
+          text: messageText,
         });
         setChatPickerMode(null);
         toastManager.showSuccess(
           isAr ? 'تمت المشاركة' : 'Shared',
           conv.type === 'GROUP'
             ? isAr
-              ? 'تم إرسال تشكيلتك إلى الجروب بنجاح'
-              : 'Formation shared to group!'
+              ? 'تم إرسال صورة تشكيلتك إلى الجروب بنجاح'
+              : 'Formation image shared to group!'
             : isAr
-              ? 'تم إرسال تشكيلتك في المحادثة بنجاح'
-              : 'Formation sent in chat!',
+              ? 'تم إرسال صورة تشكيلتك في المحادثة بنجاح'
+              : 'Formation image sent in chat!',
         );
       } catch {
         toastManager.showError(
@@ -210,7 +235,7 @@ export function AuctionFormationStep({
         setSendingChatId(null);
       }
     },
-    [getToken, isAr, sendingChatId, shareText],
+    [getToken, isAr, matchTitle, scoreLabel, sendingChatId, shareText],
   );
 
   const handleShareExternal = useCallback(async () => {

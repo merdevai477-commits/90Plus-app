@@ -1,21 +1,30 @@
 import { logger } from './logger';
 import { adsConfig, isConfiguredProductionAdUnit } from './adsConfig';
-import { releaseFullscreen, tryAcquireFullscreen } from './fullscreenAdCoordinator';
+import {
+  releaseFullscreen,
+  resetFullscreenAdCoordinatorForTests,
+  tryAcquireFullscreen,
+} from './fullscreenAdCoordinator';
 import { useAppFeaturesStore } from '../src/stores/appFeaturesStore';
 
 const LOAD_TIMEOUT_MS = 12000;
 const WAIT_BEFORE_AUCTION_MS = 4500;
+const OPEN_TIMEOUT_MS = 3000;
+const CLOSE_TIMEOUT_MS = 120000;
 
-type ShowableInterstitial = {
+export type ShowableInterstitial = {
   show: () => Promise<void>;
-  addAdEventListener?: (type: string, listener: () => void) => unknown;
+  addAdEventListener?: (type: string, listener: (err?: unknown) => void) => unknown;
 };
+
+type InterstitialLoader = (adUnitId: string) => Promise<ShowableInterstitial | null>;
 
 let sdkReady: Promise<void> | null = null;
 let preloaded: ShowableInterstitial | null = null;
 let preloadTask: Promise<ShowableInterstitial | null> | null = null;
 let preloadGeneration = 0;
 let inFlight = false;
+let customLoaderForTests: InterstitialLoader | null = null;
 
 /**
  * Starts loading the auction interstitial ad in the background so it is
@@ -33,8 +42,9 @@ export function preloadAuctionInterstitial(): void {
   }
 
   const generation = preloadGeneration;
-  logger.info('[ads] Preloading auction interstitial');
-  preloadTask = loadShowableInterstitial(unitId)
+  const loader = customLoaderForTests ?? loadShowableInterstitial;
+  logger.info('[ads] Preloading auction interstitial', { unitId });
+  preloadTask = loader(unitId)
     .then((ad) => {
       if (generation !== preloadGeneration || !ad) return null;
       preloaded = ad;
@@ -53,9 +63,10 @@ export function preloadAuctionInterstitial(): void {
 
 /**
  * Presents a fullscreen interstitial ad right before entering an auction match.
- * - If preloaded, shows instantly and resolves once the user closes it.
+ * - Ensures remote ads feature flag has hydrated before checking.
+ * - If preloaded, shows instantly and resolves as soon as the user closes it.
  * - If still loading, waits briefly (up to WAIT_BEFORE_AUCTION_MS) so it never stalls entry.
- * - Automatically preloads the next interstitial right after closing.
+ * - Automatically preloads the next interstitial right after closing so consecutive auctions show ads too.
  * - Never throws: gracefully continues into the auction if ads are unavailable or offline.
  */
 export async function showAuctionInterstitialBeforeMatch(): Promise<'shown' | 'skipped'> {
@@ -135,42 +146,78 @@ export async function showAuctionInterstitialBeforeMatch(): Promise<'shown' | 's
   }
 }
 
+export function setAuctionInterstitialLoaderForTests(loader: InterstitialLoader | null): void {
+  customLoaderForTests = loader;
+}
+
+export function resetAuctionInterstitialForTests(): void {
+  preloadGeneration += 1;
+  preloaded = null;
+  preloadTask = null;
+  inFlight = false;
+  sdkReady = null;
+  customLoaderForTests = null;
+  resetFullscreenAdCoordinatorForTests();
+}
+
 async function showAndWaitForClose(ad: ShowableInterstitial): Promise<void> {
   if (!ad.addAdEventListener) {
     await ad.show();
     return;
   }
 
-  let opened = false;
-  let closed = false;
-  let failed = false;
-  const unsubscribers: (() => void)[] = [];
-  const remember = (u: unknown) => {
-    if (typeof u === 'function') unsubscribers.push(u as () => void);
-  };
+  return new Promise<void>((resolve, reject) => {
+    let opened = false;
+    let settled = false;
+    const unsubscribers: (() => void)[] = [];
 
-  remember(ad.addAdEventListener('opened', () => { opened = true; }));
-  remember(ad.addAdEventListener('closed', () => { closed = true; }));
-  remember(ad.addAdEventListener('error', () => { failed = true; }));
+    const cleanup = () => {
+      clearTimeout(openTimer);
+      clearTimeout(closeTimer);
+      unsubscribers.forEach((fn) => fn());
+    };
 
-  try {
-    await ad.show();
+    const done = (err?: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) reject(err);
+      else resolve();
+    };
 
-    const openedDeadline = Date.now() + 2500;
-    while (!opened && !closed && !failed && Date.now() < openedDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (failed || (!opened && !closed)) {
-      throw new Error('Auction interstitial did not open');
-    }
+    const remember = (u: unknown) => {
+      if (typeof u === 'function') unsubscribers.push(u as () => void);
+    };
 
-    const closedDeadline = Date.now() + 120000;
-    while (!closed && !failed && Date.now() < closedDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    }
-  } finally {
-    unsubscribers.forEach((fn) => fn());
-  }
+    remember(
+      ad.addAdEventListener('opened', () => {
+        opened = true;
+        clearTimeout(openTimer);
+      }),
+    );
+    remember(
+      ad.addAdEventListener('closed', () => {
+        done();
+      }),
+    );
+    remember(
+      ad.addAdEventListener('error', (err) => {
+        done(new Error(err ? String(err) : 'Auction interstitial error while showing'));
+      }),
+    );
+
+    const openTimer = setTimeout(() => {
+      if (!opened) done(new Error('Auction interstitial did not open'));
+    }, OPEN_TIMEOUT_MS);
+
+    const closeTimer = setTimeout(() => {
+      done();
+    }, CLOSE_TIMEOUT_MS);
+
+    ad.show().catch((err) => {
+      done(err instanceof Error ? err : new Error(String(err)));
+    });
+  });
 }
 
 async function loadShowableInterstitial(adUnitId: string): Promise<ShowableInterstitial | null> {
