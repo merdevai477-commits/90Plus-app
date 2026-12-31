@@ -52,7 +52,7 @@ describe('login interstitial session', () => {
     await presentPendingLoginInterstitial();
 
     expect(calls).toHaveLength(1);
-    expect(calls[0]).not.toContain('9975521818019509');
+    expect(calls[0]).not.toContain('6892588258426190');
   });
 
   it('does not loop after a failed load, and allows the next sign-in to try again', async () => {

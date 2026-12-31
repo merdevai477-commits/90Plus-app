@@ -25,6 +25,7 @@ import {
   pickCompensationPlayer,
 } from './auctionEngine';
 import {
+  BASE_BUDGET_REFERENCE,
   INITIAL_BUDGET,
   MIN_BID_INCREMENT,
   SQUAD_TARGET_SIZE,
@@ -247,7 +248,7 @@ export function AuctionBiddingStep({
   );
   const myUserId = liveSession?.yourUserId ?? 'user';
   const oppUserId = liveSession?.opponent.userId ?? 'opponent';
-  const budgetScale = initialBudget / INITIAL_BUDGET;
+  const budgetScale = initialBudget / BASE_BUDGET_REFERENCE;
   const minInc = Math.max(MIN_BID_INCREMENT, Math.round(MIN_BID_INCREMENT * budgetScale));
   const roundSeconds = ROUND_SECONDS;
   const stepUnitM = Math.max(1, Math.round(minInc / 1_000_000));
@@ -1152,6 +1153,9 @@ export function AuctionBiddingStep({
   const parsedCustomM = Number.parseInt(customBidText.replace(/[^0-9]/g, ''), 10);
   const effectiveBidM = Number.isFinite(parsedCustomM) ? parsedCustomM : minNextBidM;
   const effectiveBidAmount = effectiveBidM * 1_000_000;
+  const isOutOfFundsForMinBid = currentBidder !== 'user' && userBudget < minNextBid;
+  const isBidAboveBudget =
+    currentBidder !== 'user' && !isOutOfFundsForMinBid && effectiveBidAmount > userBudget;
   const canSubmitCustomBid =
     currentBidder !== 'user' &&
     effectiveBidAmount >= minNextBid &&
@@ -2053,31 +2057,59 @@ export function AuctionBiddingStep({
               disabled={!canSubmitCustomBid}
               onPress={() => handleUserBidAmount(effectiveBidAmount)}
               accessibilityRole="button"
-              style={[styles.bidButtonTouchable, !canSubmitCustomBid && styles.disabledBtn]}
+              style={[
+                styles.bidButtonTouchable,
+                !canSubmitCustomBid && !isOutOfFundsForMinBid && !isBidAboveBudget && styles.disabledBtn,
+              ]}
             >
               <LinearGradient
                 colors={
-                  isHotBid
-                    ? ['#F97316', '#EA580C', '#9A3412']
-                    : ['#9333EA', '#6A2BD9', '#4C1D95']
+                  isOutOfFundsForMinBid || isBidAboveBudget
+                    ? ['#991B1B', '#7F1D1D', '#450A0A']
+                    : currentBidder === 'user'
+                      ? ['#059669', '#047857', '#065F46']
+                      : isHotBid
+                        ? ['#F97316', '#EA580C', '#9A3412']
+                        : ['#9333EA', '#6A2BD9', '#4C1D95']
                 }
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.bidButton}
               >
-                <Text style={[styles.bidButtonText, { fontFamily: boldFont }]}>
-                  {isAr
-                    ? `زايد (${formatCoins(effectiveBidAmount)})`
-                    : `Bid (${formatCoins(effectiveBidAmount)})`}
-                </Text>
-                <Animated.View
-                  style={[
-                    styles.gavelFlip,
-                    { transform: [{ scaleX: -1 }, { rotate: gavelRotate }] },
-                  ]}
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.74}
+                  style={[styles.bidButtonText, { fontFamily: boldFont }]}
                 >
-                  <Image source={GAVEL_ICON} style={styles.gavelIcon} contentFit="contain" />
-                </Animated.View>
+                  {isOutOfFundsForMinBid
+                    ? isAr
+                      ? 'فلوسك قليلة — مش هتقدر تزايد'
+                      : 'Low balance — Cannot bid'
+                    : isBidAboveBudget
+                      ? isAr
+                        ? 'المبلغ أكبر من رصيدك المتبقي'
+                        : 'Exceeds remaining budget'
+                      : currentBidder === 'user'
+                        ? isAr
+                          ? 'أنت أعلى مزايد ✓'
+                          : 'Highest Bidder ✓'
+                        : isAr
+                          ? `زايد (${formatCoins(effectiveBidAmount)})`
+                          : `Bid (${formatCoins(effectiveBidAmount)})`}
+                </Text>
+                {isOutOfFundsForMinBid || isBidAboveBudget ? (
+                  <Ionicons name="wallet-outline" size={18} color="#FECACA" />
+                ) : currentBidder === 'user' ? null : (
+                  <Animated.View
+                    style={[
+                      styles.gavelFlip,
+                      { transform: [{ scaleX: -1 }, { rotate: gavelRotate }] },
+                    ]}
+                  >
+                    <Image source={GAVEL_ICON} style={styles.gavelIcon} contentFit="contain" />
+                  </Animated.View>
+                )}
               </LinearGradient>
             </TouchableOpacity>
           </Animated.View>

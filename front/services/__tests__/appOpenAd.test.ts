@@ -25,7 +25,7 @@ jest.mock('react-native', () => ({
 }));
 
 const ANDROID_TEST_APP_OPEN_ID = 'ca-app-pub-3940256099942544/9257395921';
-const PRODUCTION_INTERSTITIAL_ID = 'ca-app-pub-9975521818019509/8410381515';
+const PRODUCTION_INTERSTITIAL_ID = 'ca-app-pub-6892588258426190/7428360308';
 
 function signedIn(overrides: Partial<AppOpenShowContext> = {}): AppOpenShowContext {
   return {

@@ -75,6 +75,7 @@ export interface AuctionSimulationResult {
   opponentBreakdown: SquadBreakdown;
 }
 
-export const INITIAL_BUDGET = 100_000_000;
+export const BASE_BUDGET_REFERENCE = 100_000_000;
+export const INITIAL_BUDGET = 300_000_000;
 export const SQUAD_TARGET_SIZE = 11;
 export const MIN_BID_INCREMENT = 1_000_000;

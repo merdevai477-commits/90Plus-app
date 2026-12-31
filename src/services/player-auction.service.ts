@@ -353,23 +353,25 @@ function pickBalancedEleven(
   const mid = valid.filter((p) => p.positionGroup === 'midfielder');
   const fwd = valid.filter((p) => p.positionGroup === 'forward');
 
+  // Include full balanced squad (up to 30 players per team) so consecutive auctions
+  // have a large enough roster to rotate fresh players without repeating the same XI.
   const picked: ThreeSixFiveSquadPlayer[] = [
-    ...gk.slice(0, 2),
-    ...def.slice(0, 4),
-    ...mid.slice(0, 3),
-    ...fwd.slice(0, 3),
+    ...gk.slice(0, 4),
+    ...def.slice(0, 10),
+    ...mid.slice(0, 8),
+    ...fwd.slice(0, 8),
   ];
 
   const pickedIds = new Set(picked.map((p) => p.athleteId));
   for (const p of valid) {
-    if (picked.length >= 18) break;
+    if (picked.length >= 30) break;
     if (!pickedIds.has(p.athleteId)) {
       picked.push(p);
       pickedIds.add(p.athleteId);
     }
   }
 
-  return picked.slice(0, 18).map((p, idx) => {
+  return picked.slice(0, 30).map((p, idx) => {
     const mapped = mapRealPosition(p.position, p.positionGroup);
     // Deterministic realistic rating (78 - 93) seeded from athleteId + position prominence
     const seed = (p.athleteId * 31 + idx * 17) % 14;
@@ -460,7 +462,7 @@ export async function getAuctionMatchPlayers(params: {
 
   if (!homeTeamId && !awayTeamId) return [];
 
-  const cacheKey = `auction:players:v6:${homeTeamId}:${awayTeamId}:${lang}`;
+  const cacheKey = `auction:players:v7:${homeTeamId}:${awayTeamId}:${lang}`;
   const cached = await redisCacheService.get<AuctionPlayerDTO[]>(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1139,31 +1141,64 @@ export async function recordAuctionMatchResult(params: {
   };
 }
 
+export function compareAuctionLeaderboardRows(
+  a: {
+    points: number;
+    matchesPlayed: number;
+    goalsFor: number;
+    goalsAgainst: number;
+    wins: number;
+    updatedAt: Date;
+  },
+  b: {
+    points: number;
+    matchesPlayed: number;
+    goalsFor: number;
+    goalsAgainst: number;
+    wins: number;
+    updatedAt: Date;
+  },
+): number {
+  // Real football league table order:
+  // 1. Points (Win=3, Draw=1, Loss=0)
+  // 2. Matches Played (rewards active competitors — e.g. 10 matches & 2 pts stays ranked ahead of fewer matches on equal pts)
+  // 3. Goal Difference
+  // 4. Wins
+  // 5. Goals For
+  // 6. Earlier achievement timestamp
+  if (b.points !== a.points) return b.points - a.points;
+  if (b.matchesPlayed !== a.matchesPlayed) return b.matchesPlayed - a.matchesPlayed;
+  const gdDiff = (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst);
+  if (gdDiff !== 0) return gdDiff;
+  if (b.wins !== a.wins) return b.wins - a.wins;
+  if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
+  return a.updatedAt.getTime() - b.updatedAt.getTime();
+}
+
 export async function getAuctionLeaderboard(
   currentUserId?: string,
   limit = 50,
 ): Promise<AuctionLeaderboardResponseDTO> {
   await ensureAuctionTables();
 
+  // Include every user who has played at least 1 match (even with 0 or 2 points, like a real league table)
   const rows = await prisma.auctionPlayerStats.findMany({
-    orderBy: [{ points: 'desc' }, { wins: 'desc' }, { goalsFor: 'desc' }, { updatedAt: 'asc' }],
-    take: Math.max(limit, 100),
+    where: { matchesPlayed: { gt: 0 } },
+    orderBy: [
+      { points: 'desc' },
+      { matchesPlayed: 'desc' },
+      { wins: 'desc' },
+      { goalsFor: 'desc' },
+      { updatedAt: 'asc' },
+    ],
+    take: Math.max(limit * 4, 200),
   });
 
-  // Sort like a real football league table: Points -> Goal Difference -> Wins -> Goals For
-  const sortedRows = [...rows]
-    .sort((a, b) => {
-      if (b.points !== a.points) return b.points - a.points;
-      const gdDiff = (b.goalsFor - b.goalsAgainst) - (a.goalsFor - a.goalsAgainst);
-      if (gdDiff !== 0) return gdDiff;
-      if (b.wins !== a.wins) return b.wins - a.wins;
-      if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
-      return a.updatedAt.getTime() - b.updatedAt.getTime();
-    })
-    .slice(0, limit);
+  const allSorted = [...rows].sort(compareAuctionLeaderboardRows);
+  const topRows = allSorted.slice(0, limit);
 
-  const entries: AuctionLeaderboardEntryDTO[] = sortedRows.map((row, idx) => ({
-    rank: idx + 1,
+  const toEntry = (row: (typeof rows)[number], rank: number): AuctionLeaderboardEntryDTO => ({
+    rank,
     userId: row.userId,
     displayName: row.displayName,
     avatar: row.avatar,
@@ -1175,41 +1210,53 @@ export async function getAuctionLeaderboard(
     remainingMatches: Math.max(0, MAX_DAILY_AUCTION_PLAYS - Math.min(MAX_DAILY_AUCTION_PLAYS, row.matchesPlayed)),
     goalsFor: row.goalsFor,
     goalsAgainst: row.goalsAgainst,
-  }));
+  });
+
+  const entries: AuctionLeaderboardEntryDTO[] = topRows.map((row, idx) => toEntry(row, idx + 1));
 
   let me: AuctionLeaderboardEntryDTO | null = null;
   if (currentUserId) {
-    const found = entries.find((e) => e.userId === currentUserId);
-    if (found) {
-      me = found;
-    } else {
-      const myRow = await prisma.auctionPlayerStats.findUnique({
-        where: { userId: currentUserId },
+    const candidateIds = new Set<string>([currentUserId]);
+    try {
+      const dbUser = await prisma.user.findFirst({
+        where: { OR: [{ id: currentUserId }, { clerkUserId: currentUserId }] },
+        select: { id: true, clerkUserId: true },
       });
-      if (myRow) {
+      if (dbUser?.id) candidateIds.add(dbUser.id);
+      if (dbUser?.clerkUserId) candidateIds.add(dbUser.clerkUserId);
+    } catch {
+      // Non-fatal
+    }
+
+    const foundIdx = allSorted.findIndex((r) => candidateIds.has(r.userId));
+    if (foundIdx >= 0) {
+      me = toEntry(allSorted[foundIdx], foundIdx + 1);
+    } else {
+      const myRow = await prisma.auctionPlayerStats.findFirst({
+        where: { userId: { in: [...candidateIds] } },
+      });
+      if (myRow && myRow.matchesPlayed > 0) {
         const ahead = await prisma.auctionPlayerStats.count({
           where: {
+            matchesPlayed: { gt: 0 },
             OR: [
               { points: { gt: myRow.points } },
-              { points: myRow.points, wins: { gt: myRow.wins } },
-              { points: myRow.points, wins: myRow.wins, goalsFor: { gt: myRow.goalsFor } },
+              { points: myRow.points, matchesPlayed: { gt: myRow.matchesPlayed } },
+              {
+                points: myRow.points,
+                matchesPlayed: myRow.matchesPlayed,
+                wins: { gt: myRow.wins },
+              },
+              {
+                points: myRow.points,
+                matchesPlayed: myRow.matchesPlayed,
+                wins: myRow.wins,
+                goalsFor: { gt: myRow.goalsFor },
+              },
             ],
           },
         });
-        me = {
-          rank: ahead + 1,
-          userId: myRow.userId,
-          displayName: myRow.displayName,
-          avatar: myRow.avatar,
-          points: myRow.points,
-          wins: myRow.wins,
-          draws: myRow.draws,
-          losses: myRow.losses,
-          matchesPlayed: Math.min(MAX_DAILY_AUCTION_PLAYS, myRow.matchesPlayed),
-          remainingMatches: Math.max(0, MAX_DAILY_AUCTION_PLAYS - Math.min(MAX_DAILY_AUCTION_PLAYS, myRow.matchesPlayed)),
-          goalsFor: myRow.goalsFor,
-          goalsAgainst: myRow.goalsAgainst,
-        };
+        me = toEntry(myRow, ahead + 1);
       }
     }
   }

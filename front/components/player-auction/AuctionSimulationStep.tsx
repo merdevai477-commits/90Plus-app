@@ -118,7 +118,7 @@ function getShortName(player: AuctionPlayer | null, isAr: boolean): string {
   return parts.length > 1 ? parts[parts.length - 1] : raw;
 }
 
-function HorizontalPitchSvg({ width, height }: { width: number; height: number }) {
+const HorizontalPitchSvg = React.memo(function HorizontalPitchSvg({ width, height }: { width: number; height: number }) {
   const pad = 8;
   const pw = width - pad * 2;
   const ph = height - pad * 2;
@@ -255,9 +255,9 @@ function HorizontalPitchSvg({ width, height }: { width: number; height: number }
       />
     </Svg>
   );
-}
+});
 
-function PitchPlayerNode({
+const PitchPlayerNode = React.memo(function PitchPlayerNode({
   player,
   side,
   spot,
@@ -382,7 +382,7 @@ function PitchPlayerNode({
       ) : null}
     </Animated.View>
   );
-}
+});
 
 export function AuctionSimulationStep({
   simulation,

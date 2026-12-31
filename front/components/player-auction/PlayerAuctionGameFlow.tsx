@@ -128,7 +128,7 @@ export function PlayerAuctionGameFlow({
       awayTeamId: match.awayTeamId,
       homeName: match.homeName,
       awayName: match.awayName,
-      budgetMillions: budgetMillions === 100 || budgetMillions === 200 || budgetMillions === 300 ? budgetMillions : 100,
+      budgetMillions: budgetMillions === 100 || budgetMillions === 200 || budgetMillions === 300 ? budgetMillions : 300,
       durationMinutes,
       lang: isAr ? 'ar' : 'en',
     });

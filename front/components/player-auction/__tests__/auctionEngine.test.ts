@@ -1,3 +1,8 @@
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(() => Promise.resolve(null)),
+  setItem: jest.fn(() => Promise.resolve()),
+}));
+
 jest.mock('../../../services/apiFootball', () => ({
   ApiFootballService: {
     getFixtureLineups: jest.fn(() => Promise.resolve([])),
@@ -36,8 +41,17 @@ describe('auctionEngine', () => {
     ]);
   });
 
-  it('computes opponent bid within 100M budget and folds when bid exceeds cap', () => {
-    expect(INITIAL_BUDGET).toBe(100_000_000);
+  it('rotates players across consecutive auctions so the same XI does not repeat', async () => {
+    const first = await loadAuctionPlayerPool('world-legends');
+    const second = await loadAuctionPlayerPool('world-legends');
+    const firstIds = new Set(first.slice(0, 11).map((p) => p.id));
+    const secondIds = second.slice(0, 11).map((p) => p.id);
+    const overlap = secondIds.filter((id) => firstIds.has(id));
+    expect(overlap.length).toBeLessThan(3);
+  });
+
+  it('computes opponent bid within 300M budget and folds when bid exceeds cap', () => {
+    expect(INITIAL_BUDGET).toBe(300_000_000);
 
     const player: AuctionPlayer = {
       id: 'p-17',
@@ -53,19 +67,21 @@ describe('auctionEngine', () => {
 
     const opening = computeOpponentBid({
       player,
-      currentBid: 11_000_000,
+      currentBid: 33_000_000,
       currentBidder: null,
       opponentBudget: INITIAL_BUDGET,
       opponentSquadSize: 0,
+      minIncrement: 3_000_000,
     });
-    expect(opening).toBe(11_000_000);
+    expect(opening).toBe(33_000_000);
 
     const tooExpensive = computeOpponentBid({
       player,
-      currentBid: 96_000_000,
+      currentBid: 290_000_000,
       currentBidder: 'user',
       opponentBudget: INITIAL_BUDGET,
       opponentSquadSize: 0,
+      minIncrement: 3_000_000,
     });
     expect(tooExpensive).toBeNull();
   });
@@ -84,7 +100,7 @@ describe('auctionEngine', () => {
     expect(arranged.goalkeeper).not.toBeNull();
   });
 
-  it('awards victory to the higher-rated squad in match simulation', () => {
+  it('awards victory to the higher-rated squad even when opponent hoards leftover budget', () => {
     const makeSquad = (rating: number): AuctionPlayer[] =>
       Array.from({ length: 11 }, (_, i) => ({
         id: `pl-${rating}-${i}`,
@@ -98,11 +114,20 @@ describe('auctionEngine', () => {
         photo: null,
       }));
 
-    const userWins = simulateAuctionMatch(makeSquad(92), makeSquad(78), true);
+    // User built a much better squad (89 vs 82) even with 0M left while AI hoarded 250M
+    const userWins = simulateAuctionMatch(makeSquad(89), makeSquad(82), true, {
+      userBudget: 0,
+      opponentBudget: 250_000_000,
+      initialBudget: INITIAL_BUDGET,
+    });
     expect(userWins.winner).toBe('user');
     expect(userWins.userScore).toBeGreaterThan(userWins.opponentScore);
 
-    const oppWins = simulateAuctionMatch(makeSquad(76), makeSquad(90), true);
+    const oppWins = simulateAuctionMatch(makeSquad(76), makeSquad(90), true, {
+      userBudget: 250_000_000,
+      opponentBudget: 0,
+      initialBudget: INITIAL_BUDGET,
+    });
     expect(oppWins.winner).toBe('opponent');
     expect(oppWins.opponentScore).toBeGreaterThan(oppWins.userScore);
   });

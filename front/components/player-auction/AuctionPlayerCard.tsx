@@ -92,7 +92,7 @@ function resolvePlayerTeamLogo(
   return null;
 }
 
-export function AuctionPlayerCard({
+export const AuctionPlayerCard = React.memo(function AuctionPlayerCard({
   player,
   match,
   isAr,
@@ -333,7 +333,7 @@ export function AuctionPlayerCard({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   cardRoot: {

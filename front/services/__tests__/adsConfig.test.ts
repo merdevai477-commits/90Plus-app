@@ -4,14 +4,15 @@ import {
   getServedLoginInterstitialAdUnitId,
   readAdsFlags,
   resolveServedAppOpenAdUnitId,
+  resolveServedAuctionInterstitialAdUnitId,
   resolveServedLoginInterstitialAdUnitId,
   setRemoteAdsEnabled,
   type AdsJson,
 } from '../adsConfig';
 import adsJson from '../../config/ads.json';
 
-const PRODUCTION_ANDROID_APP_ID = 'ca-app-pub-9975521818019509~2773027556';
-const PRODUCTION_ANDROID_INTERSTITIAL_ID = 'ca-app-pub-9975521818019509/8410381515';
+const PRODUCTION_ANDROID_APP_ID = 'ca-app-pub-6892588258426190~6591611735';
+const PRODUCTION_ANDROID_INTERSTITIAL_ID = 'ca-app-pub-6892588258426190/7428360308';
 
 function config(overrides?: {
   enabled?: boolean;
@@ -182,6 +183,19 @@ describe('adsConfig', () => {
     ).toBeNull();
     expect(
       resolveServedLoginInterstitialAdUnitId(otherFrequency, { platform: 'android', dev: false }),
+    ).toBeNull();
+  });
+
+  it('serves the configured auction interstitial in release and Google test unit in dev', () => {
+    const flags = readAdsFlags(adsJson as AdsJson);
+    expect(
+      resolveServedAuctionInterstitialAdUnitId(flags, { platform: 'android', dev: false }),
+    ).toBe('ca-app-pub-6892588258426190/7428360308');
+    expect(
+      resolveServedAuctionInterstitialAdUnitId(flags, { platform: 'android', dev: true }),
+    ).toBe(GOOGLE_TEST_INTERSTITIAL_AD_UNIT_IDS.android);
+    expect(
+      resolveServedAuctionInterstitialAdUnitId(flags, { platform: 'ios', dev: false }),
     ).toBeNull();
   });
 });

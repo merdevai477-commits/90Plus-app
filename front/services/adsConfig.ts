@@ -24,8 +24,8 @@ export type AdsPlatform = 'android' | 'ios' | 'web' | string;
 
 export interface AdsJson {
   admob: {
-    android: { appId: string; loginInterstitialId: string; appOpenId?: string };
-    ios: { appId: string; loginInterstitialId: string; appOpenId?: string };
+    android: { appId: string; loginInterstitialId: string; auctionInterstitialId?: string; appOpenId?: string };
+    ios: { appId: string; loginInterstitialId: string; auctionInterstitialId?: string; appOpenId?: string };
   };
   settings: {
     enabled: boolean;
@@ -33,6 +33,9 @@ export interface AdsJson {
     loginInterstitial: {
       enabled: boolean;
       frequency: string;
+    };
+    auctionInterstitial?: {
+      enabled: boolean;
     };
     appOpen?: {
       enabled: boolean;
@@ -47,10 +50,13 @@ export interface AdsFlags {
   isTestMode: boolean;
   androidAppId: string;
   loginInterstitialId: string;
+  auctionInterstitialId: string;
   iosAppId: string;
   iosLoginInterstitialId: string;
+  iosAuctionInterstitialId: string;
   loginInterstitialEnabled: boolean;
   loginInterstitialFrequency: string;
+  auctionInterstitialEnabled: boolean;
   androidAppOpenId: string;
   iosAppOpenId: string;
   appOpenEnabled: boolean;
@@ -77,10 +83,13 @@ export function readAdsFlags(config: AdsJson): AdsFlags {
     isTestMode: config.settings?.testMode === true,
     androidAppId: clean(config.admob?.android?.appId),
     loginInterstitialId: clean(config.admob?.android?.loginInterstitialId),
+    auctionInterstitialId: clean(config.admob?.android?.auctionInterstitialId),
     iosAppId: clean(config.admob?.ios?.appId),
     iosLoginInterstitialId: clean(config.admob?.ios?.loginInterstitialId),
+    iosAuctionInterstitialId: clean(config.admob?.ios?.auctionInterstitialId),
     loginInterstitialEnabled: config.settings?.loginInterstitial?.enabled === true,
     loginInterstitialFrequency: clean(config.settings?.loginInterstitial?.frequency),
+    auctionInterstitialEnabled: config.settings?.auctionInterstitial?.enabled === true,
     androidAppOpenId: clean(config.admob?.android?.appOpenId),
     iosAppOpenId: clean(config.admob?.ios?.appOpenId),
     appOpenEnabled: config.settings?.appOpen?.enabled === true,
@@ -95,10 +104,13 @@ export const isAdsEnabled = flags.isAdsEnabled;
 export const isTestMode = flags.isTestMode;
 export const androidAppId = flags.androidAppId;
 export const loginInterstitialId = flags.loginInterstitialId;
+export const auctionInterstitialId = flags.auctionInterstitialId;
 export const iosAppId = flags.iosAppId;
 export const iosLoginInterstitialId = flags.iosLoginInterstitialId;
+export const iosAuctionInterstitialId = flags.iosAuctionInterstitialId;
 export const loginInterstitialEnabled = flags.loginInterstitialEnabled;
 export const loginInterstitialFrequency = flags.loginInterstitialFrequency;
+export const auctionInterstitialEnabled = flags.auctionInterstitialEnabled;
 export const androidAppOpenId = flags.androidAppOpenId;
 export const iosAppOpenId = flags.iosAppOpenId;
 export const appOpenEnabled = flags.appOpenEnabled;
@@ -148,10 +160,36 @@ export function resolveServedLoginInterstitialAdUnitId(
 export function isConfiguredProductionAdUnit(unitId: string, source: AdsFlags = flags): boolean {
   return (
     (source.loginInterstitialId.length > 0 && unitId === source.loginInterstitialId) ||
+    (source.auctionInterstitialId.length > 0 && unitId === source.auctionInterstitialId) ||
     (source.iosLoginInterstitialId.length > 0 && unitId === source.iosLoginInterstitialId) ||
+    (source.iosAuctionInterstitialId.length > 0 && unitId === source.iosAuctionInterstitialId) ||
     (source.androidAppOpenId.length > 0 && unitId === source.androidAppOpenId) ||
     (source.iosAppOpenId.length > 0 && unitId === source.iosAppOpenId)
   );
+}
+
+/**
+ * Auction interstitial unit shown before each player auction match.
+ * Dev bundles always receive Google's test interstitial unit.
+ */
+export function resolveServedAuctionInterstitialAdUnitId(
+  source: AdsFlags,
+  runtime: AdRuntime,
+): string | null {
+  if (!source.isAdsEnabled || !source.auctionInterstitialEnabled) return null;
+
+  const useTestAds = shouldUseTestAds(source, runtime.dev);
+
+  if (runtime.platform === 'android') {
+    if (!source.androidAppId || !source.auctionInterstitialId) return null;
+    return useTestAds
+      ? GOOGLE_TEST_INTERSTITIAL_AD_UNIT_IDS.android
+      : source.auctionInterstitialId;
+  }
+
+  if (runtime.platform === 'ios') return null;
+
+  return null;
 }
 
 /**
@@ -202,6 +240,16 @@ export function getServedLoginInterstitialAdUnitId(
   });
 }
 
+export function getServedAuctionInterstitialAdUnitId(
+  runtime?: Partial<AdRuntime>,
+): string | null {
+  if (!isRemoteAdsEnabled()) return null;
+  return resolveServedAuctionInterstitialAdUnitId(flags, {
+    platform: runtime?.platform ?? Platform.OS,
+    dev: runtime?.dev ?? (typeof __DEV__ !== 'undefined' && __DEV__ === true),
+  });
+}
+
 export function getServedAppOpenAdUnitId(
   runtime?: Partial<AdRuntime>,
 ): string | null {
@@ -217,11 +265,14 @@ export const adsConfig = {
   isTestMode,
   androidAppId,
   loginInterstitialId,
+  auctionInterstitialId,
   iosAppId,
   iosLoginInterstitialId,
+  iosAuctionInterstitialId,
   isIosAdsConfigured: isIosAdsConfigured(),
   loginInterstitialEnabled,
   loginInterstitialFrequency,
+  auctionInterstitialEnabled,
   androidAppOpenId,
   iosAppOpenId,
   appOpenEnabled,
@@ -229,6 +280,7 @@ export const adsConfig = {
   appOpenMinimumIntervalMinutes,
   shouldUseTestAds: () => shouldUseTestAds(),
   getServedLoginInterstitialAdUnitId,
+  getServedAuctionInterstitialAdUnitId,
   getServedAppOpenAdUnitId,
   isRemoteAdsEnabled,
   setRemoteAdsEnabled,

@@ -4,7 +4,7 @@
  * the login interstitial.
  */
 
-type FullscreenOwner = 'login_interstitial' | 'app_open';
+type FullscreenOwner = 'login_interstitial' | 'app_open' | 'auction_interstitial';
 
 let owner: FullscreenOwner | null = null;
 let loginInterstitialReserved = false;

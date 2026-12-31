@@ -1,13 +1,15 @@
 {
   "admob": {
     "android": {
-      "appId": "ca-app-pub-9975521818019509~2773027556",
-      "loginInterstitialId": "ca-app-pub-9975521818019509/8410381515",
+      "appId": "ca-app-pub-6892588258426190~6591611735",
+      "loginInterstitialId": "ca-app-pub-6892588258426190/7428360308",
+      "auctionInterstitialId": "ca-app-pub-6892588258426190/7428360308",
       "appOpenId": ""
     },
     "ios": {
       "appId": "",
       "loginInterstitialId": "",
+      "auctionInterstitialId": "",
       "appOpenId": ""
     }
   },
@@ -17,6 +19,9 @@
     "loginInterstitial": {
       "enabled": true,
       "frequency": "once_per_session"
+    },
+    "auctionInterstitial": {
+      "enabled": true
     },
     "appOpen": {
       "enabled": true,

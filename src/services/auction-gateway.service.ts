@@ -21,7 +21,8 @@ import {
 } from './player-auction.service';
 
 const SQUAD_TARGET_SIZE = 11;
-const INITIAL_BUDGET = 100_000_000;
+const BASE_BUDGET_REFERENCE = 100_000_000;
+const INITIAL_BUDGET = 300_000_000;
 const MIN_BID_INCREMENT = 1_000_000;
 
 interface AuctionParticipant {
@@ -129,7 +130,7 @@ function simulateServerMatch(
 
   const p1Avg = avg(p1Squad);
   const p2Avg = avg(p2Squad);
-  const budgetBonus = (b: number) => Math.min(3, Math.round((b / Math.max(1, initialBudget)) * 4));
+  const budgetBonus = (b: number) => Math.min(2, (b / Math.max(1, initialBudget)) * 2);
   const p1Power = p1Avg + budgetBonus(p1Budget);
   const p2Power = p2Avg + budgetBonus(p2Budget);
 
@@ -283,11 +284,11 @@ export class AuctionGateway {
     }
 
     const sessionId = `mm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const budgetM = payload.budgetMillions || 100;
+    const budgetM = payload.budgetMillions || 300;
     const durationMin = payload.durationMinutes || 2;
     const initialBudget =
       budgetM === 100 || budgetM === 200 || budgetM === 300 ? budgetM * 1_000_000 : INITIAL_BUDGET;
-    const budgetScale = initialBudget / INITIAL_BUDGET;
+    const budgetScale = initialBudget / BASE_BUDGET_REFERENCE;
     const minInc = Math.max(MIN_BID_INCREMENT, Math.round(MIN_BID_INCREMENT * budgetScale));
     const roundSeconds = Math.max(6, Math.min(16, Math.round((durationMin * 60) / SQUAD_TARGET_SIZE)));
 
@@ -397,11 +398,11 @@ export class AuctionGateway {
 
     let session = this.sessions.get(sessionId);
     if (!session) {
-      const budgetM = payload.budgetMillions || 100;
+      const budgetM = payload.budgetMillions || 300;
       const durationMin = payload.durationMinutes || 2;
       const initialBudget =
         budgetM === 100 || budgetM === 200 || budgetM === 300 ? budgetM * 1_000_000 : INITIAL_BUDGET;
-      const budgetScale = initialBudget / INITIAL_BUDGET;
+      const budgetScale = initialBudget / BASE_BUDGET_REFERENCE;
       const minInc = Math.max(MIN_BID_INCREMENT, Math.round(MIN_BID_INCREMENT * budgetScale));
       const roundSeconds = Math.max(6, Math.min(16, Math.round((durationMin * 60) / SQUAD_TARGET_SIZE)));
 

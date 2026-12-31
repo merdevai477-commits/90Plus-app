@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   RefreshControl,
@@ -21,6 +21,10 @@ import { useTranslation } from '../../src/i18n';
 import { useLanguageStore } from '../../src/i18n/store';
 import { useAppFont, useScreenFont } from '../../utils/fontSetup';
 import { getDailyAuctionUsage } from '../../services/playerAuction.service';
+import {
+  preloadAuctionInterstitial,
+  showAuctionInterstitialBeforeMatch,
+} from '../../services/auctionInterstitialAd';
 import { toastManager } from '../../services/toastManager';
 
 import { getCuratedAuctionModes } from './auctionCatalog';
@@ -48,6 +52,12 @@ export default function PlayerAuctionHomeScreen() {
 
   const [activeTab, setActiveTab] = useState<AuctionTabKey>('auction');
   const [refreshing, setRefreshing] = useState(false);
+  const startingMatchRef = useRef(false);
+
+  // Preload interstitial ad as soon as user enters the auction hub
+  useEffect(() => {
+    preloadAuctionInterstitial();
+  }, []);
 
   // Proportional hero height matching Figma 430x445 exactly
   const heroHeight = useMemo(
@@ -93,19 +103,26 @@ export default function PlayerAuctionHomeScreen() {
 
   const handleBidMatch = useCallback(
     async (match: AuctionMatchItem) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      const token = await getToken().catch(() => null);
-      const usage = await getDailyAuctionUsage(token);
-      if (usage.remaining <= 0) {
-        toastManager.showInfo(
-          isAr ? 'الحد اليومي للمزاد' : 'Daily Auction Limit',
-          isAr
-            ? 'لقد لعبت 30 مباراة اليوم (الحد الأقصى اليومي). نراك غداً!'
-            : 'You have played all 30 daily auction matches. Come back tomorrow!',
-        );
-        return;
+      if (startingMatchRef.current) return;
+      startingMatchRef.current = true;
+      try {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        const token = await getToken().catch(() => null);
+        const usage = await getDailyAuctionUsage(token);
+        if (usage.remaining <= 0) {
+          toastManager.showInfo(
+            isAr ? 'الحد اليومي للمزاد' : 'Daily Auction Limit',
+            isAr
+              ? 'لقد لعبت 30 مباراة اليوم (الحد الأقصى اليومي). نراك غداً!'
+              : 'You have played all 30 daily auction matches. Come back tomorrow!',
+          );
+          return;
+        }
+        await showAuctionInterstitialBeforeMatch();
+        openAuctionForMatch(match, 'real');
+      } finally {
+        startingMatchRef.current = false;
       }
-      openAuctionForMatch(match, 'real');
     },
     [getToken, isAr, openAuctionForMatch],
   );
@@ -250,6 +267,9 @@ export default function PlayerAuctionHomeScreen() {
           renderItem={renderMatchItem}
           ListHeaderComponent={renderHeroAndHeader}
           ListEmptyComponent={renderEmpty}
+          initialNumToRender={5}
+          maxToRenderPerBatch={5}
+          windowSize={5}
           contentContainerStyle={[
             styles.listContent,
             { paddingBottom: Math.max(insets.bottom, 10) + 78 },

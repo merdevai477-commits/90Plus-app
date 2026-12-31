@@ -50,6 +50,7 @@ jest.mock('../redis-cache.service', () => ({
 }));
 
 import {
+  compareAuctionLeaderboardRows,
   computeAuctionOutcomeAndPoints,
   recordAuctionMatchResult,
 } from '../player-auction.service';
@@ -95,5 +96,40 @@ describe('player-auction.service ranking', () => {
     expect(res.coinsAwarded).toBe(25);
     expect(res.stats?.points).toBe(3);
     expect(res.stats?.wins).toBe(1);
+  });
+
+  it('ranks players with equal points by matches played first (like an active league table)', () => {
+    const now = new Date();
+    const played10With2Pts = {
+      points: 2,
+      matchesPlayed: 10,
+      goalsFor: 6,
+      goalsAgainst: 16,
+      wins: 0,
+      updatedAt: now,
+    };
+    const played2With2Pts = {
+      points: 2,
+      matchesPlayed: 2,
+      goalsFor: 2,
+      goalsAgainst: 2,
+      wins: 0,
+      updatedAt: now,
+    };
+    const played5With6Pts = {
+      points: 6,
+      matchesPlayed: 5,
+      goalsFor: 10,
+      goalsAgainst: 5,
+      wins: 2,
+      updatedAt: now,
+    };
+
+    const sorted = [played2With2Pts, played10With2Pts, played5With6Pts].sort(
+      compareAuctionLeaderboardRows,
+    );
+    expect(sorted[0]).toBe(played5With6Pts);
+    expect(sorted[1]).toBe(played10With2Pts);
+    expect(sorted[2]).toBe(played2With2Pts);
   });
 });

@@ -265,7 +265,10 @@ export function AuctionRankingTab({
           {/* Main White Table Card */}
           <View style={[styles.tableCard, { backgroundColor: cardBg }]}>
             {entries.map((entry) => {
-              const isMe = Boolean(user?.id && entry.userId === user.id);
+              const isMe = Boolean(
+                (user?.id && entry.userId === user.id) ||
+                  (meEntry?.userId && entry.userId === meEntry.userId),
+              );
               return (
                 <LeaderboardTableRow
                   key={entry.userId}
@@ -303,7 +306,7 @@ export function AuctionRankingTab({
   );
 }
 
-function LeaderboardTableRow({
+const LeaderboardTableRow = React.memo(function LeaderboardTableRow({
   entry,
   remaining,
   isMe,
@@ -456,7 +459,7 @@ function LeaderboardTableRow({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {

@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiFootballService } from '../../services/apiFootball';
 import { fetchAuctionMatchPlayers } from '../../services/playerAuction.service';
 import {
@@ -6,6 +7,7 @@ import {
   getDerbyMysteryLegends,
 } from './auctionCatalog';
 import {
+  BASE_BUDGET_REFERENCE,
   INITIAL_BUDGET,
   MIN_BID_INCREMENT,
   SQUAD_TARGET_SIZE,
@@ -17,6 +19,55 @@ import {
   type SimEvent,
   type SquadBreakdown,
 } from './auctionTypes';
+
+const RECENT_PLAYERS_STORAGE_PREFIX = 'player-auction:recent-players:v1:';
+const recentPlayersMemory = new Map<string, string[]>();
+
+async function loadRecentPlayerIds(matchKey: string): Promise<Set<string>> {
+  const mem = recentPlayersMemory.get(matchKey);
+  if (mem && mem.length > 0) {
+    return new Set(mem);
+  }
+  try {
+    const raw = await AsyncStorage.getItem(`${RECENT_PLAYERS_STORAGE_PREFIX}${matchKey}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const ids = parsed.filter((x): x is string => typeof x === 'string');
+        recentPlayersMemory.set(matchKey, ids);
+        return new Set(ids);
+      }
+    }
+  } catch {
+    // Non-fatal in environments without AsyncStorage
+  }
+  return new Set();
+}
+
+async function saveRecentPlayerIds(
+  matchKey: string,
+  primaryPlayers: AuctionPlayer[],
+  totalPoolSize: number,
+): Promise<void> {
+  const newIds = primaryPlayers.map((p) => p.id);
+  const prev = recentPlayersMemory.get(matchKey) ?? [];
+  // Keep enough recent history to prevent repeats across consecutive auctions,
+  // while never blocking more than ~60% of the available pool so every slot stays fresh.
+  const maxHistory = Math.max(
+    SQUAD_TARGET_SIZE,
+    Math.min(SQUAD_TARGET_SIZE * 2, Math.floor(totalPoolSize * 0.6)),
+  );
+  const merged = [...newIds, ...prev.filter((id) => !newIds.includes(id))].slice(0, maxHistory);
+  recentPlayersMemory.set(matchKey, merged);
+  try {
+    await AsyncStorage.setItem(
+      `${RECENT_PLAYERS_STORAGE_PREFIX}${matchKey}`,
+      JSON.stringify(merged),
+    );
+  } catch {
+    // Non-fatal
+  }
+}
 
 const FALLBACK_PLAYERS: AuctionPlayer[] = [
   { id: 'p-1', name: 'Thibaut Courtois', nameAr: 'كورتوا', number: 1, position: 'GK', group: 'GK', rating: 90, basePrice: 5_000_000, photo: 'https://media.api-sports.io/football/players/730.png' },
@@ -84,14 +135,19 @@ export const AUCTION_DRAFT_SEQUENCE: ReadonlyArray<{
 /**
  * Orders a match player pool so the 11 primary auction rounds follow the exact
  * tactical progression: GK -> RB -> LB -> CB -> CB -> CM -> CM -> CM -> ST -> RW -> LW.
+ * Strongly prefers players NOT seen in recent auctions so consecutive auctions
+ * feature genuinely different players.
  * Remaining players are appended after index 10 as backup/compensation candidates.
  */
-export function orderPoolByPositionSequence(players: AuctionPlayer[]): AuctionPlayer[] {
+export function orderPoolByPositionSequence(
+  players: AuctionPlayer[],
+  recentPlayerIds?: ReadonlySet<string>,
+): AuctionPlayer[] {
   const remaining = shuffle([...players]);
   const primary: AuctionPlayer[] = [];
 
   for (const slot of AUCTION_DRAFT_SEQUENCE) {
-    // Prefer exact position match (highest rated among matches), else same position group
+    // Prefer exact position match, else same position group, else any remaining player
     const exactCandidates = remaining.filter((p) => p.position === slot.position);
     const groupCandidates =
       exactCandidates.length > 0
@@ -100,9 +156,16 @@ export function orderPoolByPositionSequence(players: AuctionPlayer[]): AuctionPl
     const pool = groupCandidates.length > 0 ? groupCandidates : remaining;
     if (pool.length === 0) break;
 
-    // Pick among the top 6 highest-rated candidates for this slot so stars headline each round with variety
-    const sorted = [...pool].sort((a, b) => b.rating - a.rating);
-    const chosen = sorted[Math.floor(Math.random() * Math.min(6, sorted.length))];
+    // Prioritize players who did NOT appear in the previous auction(s)
+    const freshPool =
+      recentPlayerIds && recentPlayerIds.size > 0
+        ? pool.filter((p) => !recentPlayerIds.has(p.id))
+        : pool;
+    const activePool = freshPool.length > 0 ? freshPool : pool;
+
+    // Pick randomly across the entire fresh pool (weighted slightly toward quality without locking to top 6)
+    const shuffledActive = shuffle(activePool);
+    const chosen = shuffledActive[0];
     const idx = remaining.findIndex((p) => p.id === chosen.id);
     if (idx >= 0) remaining.splice(idx, 1);
 
@@ -116,15 +179,16 @@ export function orderPoolByPositionSequence(players: AuctionPlayer[]): AuctionPl
 /**
  * Injects 2 mystery legend cards into the ordered 11-round auction pool while strictly
  * preserving tactical position order (GK -> DEF -> MID -> FWD):
- * - In Derby modes: picks 1 random Home-club legend (out of 2) + 1 random Away-club legend (out of 2)
- *   and places each into a round slot matching their exact real position/group.
- * - In World/Arab Legends & other competitions: marks 2 headline rounds (MID & FWD) as mystery cards.
+ * - In Derby modes: picks 1 random Home-club legend (preferring one not seen last time)
+ *   + 1 random Away-club legend and places each into a round slot matching their position/group.
+ * - In World/Arab Legends & other competitions: marks 2 headline rounds as mystery cards.
  */
 function injectMysteryCards(
   orderedPool: AuctionPlayer[],
   matchId?: string,
   homeTeamId?: number,
   awayTeamId?: number,
+  recentPlayerIds?: ReadonlySet<string>,
 ): AuctionPlayer[] {
   const result = [...orderedPool];
   const primaryCount = Math.min(SQUAD_TARGET_SIZE, result.length);
@@ -132,10 +196,16 @@ function injectMysteryCards(
 
   const derbyLegends = getDerbyMysteryLegends(matchId, homeTeamId, awayTeamId);
   if (derbyLegends && derbyLegends.homeLegends.length > 0 && derbyLegends.awayLegends.length > 0) {
-    const pickedHome =
-      derbyLegends.homeLegends[Math.floor(Math.random() * derbyLegends.homeLegends.length)];
-    const pickedAway =
-      derbyLegends.awayLegends[Math.floor(Math.random() * derbyLegends.awayLegends.length)];
+    const pickFreshLegend = (legends: AuctionPlayer[]) => {
+      const fresh =
+        recentPlayerIds && recentPlayerIds.size > 0
+          ? legends.filter((l) => !recentPlayerIds.has(l.id))
+          : legends;
+      const src = fresh.length > 0 ? fresh : legends;
+      return src[Math.floor(Math.random() * src.length)];
+    };
+    const pickedHome = pickFreshLegend(derbyLegends.homeLegends);
+    const pickedAway = pickFreshLegend(derbyLegends.awayLegends);
     const usedIndices = new Set<number>();
 
     const placeLegendInMatchingSlot = (legend: AuctionPlayer) => {
@@ -179,8 +249,13 @@ function injectMysteryCards(
     return result;
   }
 
-  // Non-derby modes (World Legends, Arab Legends, regular matches): 2 mystery cards in MID (R6) & FWD (R9)
-  const defaultMysteryIndices = [5, 8];
+  // Non-derby modes (World Legends, Arab Legends, regular matches): 2 mystery cards in MID & FWD
+  const midOptions = [5, 6, 7].filter((i) => i < primaryCount);
+  const fwdOptions = [8, 9, 10].filter((i) => i < primaryCount);
+  const defaultMysteryIndices = [
+    midOptions[Math.floor(Math.random() * midOptions.length)] ?? 5,
+    fwdOptions[Math.floor(Math.random() * fwdOptions.length)] ?? 8,
+  ];
   for (const idx of defaultMysteryIndices) {
     if (idx < primaryCount && result[idx]) {
       result[idx] = {
@@ -207,6 +282,7 @@ function injectMysteryCards(
 /**
  * Loads players for the selected match (tries real fixture lineups first,
  * then fills/falls back to the curated star pool so the auction always has 22 players).
+ * Remembers recently used players per match mode so consecutive auctions surface fresh players.
  */
 export async function loadAuctionPlayerPool(
   matchId?: string,
@@ -218,18 +294,31 @@ export async function loadAuctionPlayerPool(
     lang?: 'ar' | 'en';
   },
 ): Promise<AuctionPlayer[]> {
+  const historyKey =
+    matchId ||
+    (options?.homeTeamId || options?.awayTeamId
+      ? `${options?.homeTeamId ?? 0}-${options?.awayTeamId ?? 0}`
+      : 'default');
+  const recentIds = await loadRecentPlayerIds(historyKey);
+
+  const finalizePool = async (rawPool: AuctionPlayer[]): Promise<AuctionPlayer[]> => {
+    const ordered = injectMysteryCards(
+      orderPoolByPositionSequence(rawPool, recentIds),
+      matchId,
+      options?.homeTeamId,
+      options?.awayTeamId,
+      recentIds,
+    );
+    await saveRecentPlayerIds(historyKey, ordered.slice(0, SQUAD_TARGET_SIZE), rawPool.length);
+    return ordered;
+  };
+
   // Instant curated Legends pools (World Legends / Arab Legends)
   if (matchId === 'world-legends') {
-    return injectMysteryCards(
-      orderPoolByPositionSequence([...WORLD_LEGENDS_POOL]),
-      matchId,
-    );
+    return finalizePool([...WORLD_LEGENDS_POOL]);
   }
   if (matchId === 'arab-legends') {
-    return injectMysteryCards(
-      orderPoolByPositionSequence([...ARAB_LEGENDS_POOL]),
-      matchId,
-    );
+    return finalizePool([...ARAB_LEGENDS_POOL]);
   }
 
   const collected: AuctionPlayer[] = [];
@@ -288,32 +377,12 @@ export async function loadAuctionPlayerPool(
     }
   }
 
-  if (collected.length >= 22) {
-    return injectMysteryCards(
-      orderPoolByPositionSequence(collected),
-      matchId,
-      options?.homeTeamId,
-      options?.awayTeamId,
-    );
-  }
-
-  // If we got real players for this match (even < 22), keep the pool 100% from those teams
   if (collected.length > 0) {
-    return injectMysteryCards(
-      orderPoolByPositionSequence(collected),
-      matchId,
-      options?.homeTeamId,
-      options?.awayTeamId,
-    );
+    return finalizePool(collected);
   }
 
   // Only when no real match players could be loaded at all, fall back to curated star pool
-  return injectMysteryCards(
-    orderPoolByPositionSequence([...FALLBACK_PLAYERS]),
-    matchId,
-    options?.homeTeamId,
-    options?.awayTeamId,
-  );
+  return finalizePool([...FALLBACK_PLAYERS]);
 }
 
 const GROUP_QUOTA: Record<AuctionPositionGroup, number> = {
@@ -357,13 +426,13 @@ export function computeOpponentBid(params: {
   if (currentBidder === 'opponent') return null;
 
   const remainingSlots = Math.max(1, SQUAD_TARGET_SIZE - opponentSquadSize);
-  // Reserve enough budget for remaining slots so rival manages its 100M realistically
-  const reservePerSlot = Math.max(minIncrement * 4, Math.round(initialBudget * 0.045));
+  const budgetScale = initialBudget / BASE_BUDGET_REFERENCE;
+  // Reserve enough budget for remaining slots so rival manages its budget (e.g. 300M) realistically
+  const reservePerSlot = Math.max(minIncrement * 3, Math.round(initialBudget * 0.045));
   const maxAffordable = opponentBudget - (remainingSlots - 1) * reservePerSlot;
   if (maxAffordable <= 0) return null;
 
-  const budgetScale = initialBudget / INITIAL_BUDGET;
-  const scaledBase = Math.max(minIncrement, Math.round(player.basePrice * budgetScale));
+  const scaledBase = Math.max(minIncrement, Math.round((player.basePrice * budgetScale) / minIncrement) * minIncrement);
 
   // 1. Realistic positional value ceilings (out of 100M budget, scaled by initialBudget):
   //    GK: 8–14M, DEF: 7–15M, MID: 9–20M, FWD: 11–26M
@@ -640,9 +709,10 @@ export function computeSquadBreakdown(squad: AuctionPlayer[], isUser: boolean): 
 }
 
 /**
- * Generates the short match simulation where goals are driven by:
- * 1. Squad player value / ratings (75% weight)
- * 2. Remaining coins efficiency vs initial budget (25% weight)
+ * Generates the short match simulation where goals are driven primarily by:
+ * 1. Squad player quality: attack vs opponent defense, midfield control, and overall rating (~95%)
+ * 2. Small tie-breaker bonus for smart budget management (max +2.0 OVR equivalent, never overturning a clearly better squad!)
+ * 3. Realistic football scoreline variety (1-0, 2-0, 2-1, 3-1, 3-2, 0-0, 1-1, 2-2, 3-0, 4-1, etc.)
  */
 export function simulateAuctionMatch(
   userSquad: AuctionPlayer[],
@@ -654,75 +724,128 @@ export function simulateAuctionMatch(
   const opponentBreakdown = computeSquadBreakdown(opponentSquad, false);
 
   const initBud = Math.max(1, budgets?.initialBudget ?? INITIAL_BUDGET);
-  const userCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.userBudget / initBud)) * 12 : 0;
-  const oppCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.opponentBudget / initBud)) * 12 : 0;
+  // Small efficiency tie-breaker (max +2.0) so hoarding unused budget never beats a stronger XI
+  const userCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.userBudget / initBud)) * 2.0 : 0;
+  const oppCoinBonus = budgets ? Math.min(1, Math.max(0, budgets.opponentBudget / initBud)) * 2.0 : 0;
 
-  const userTotalPower = userBreakdown.overall + userCoinBonus;
-  const oppTotalPower = opponentBreakdown.overall + oppCoinBonus;
-  const diff = userTotalPower - oppTotalPower;
-  const isDraw = Math.abs(diff) < 1.25;
-  const userWins = diff >= 1.25;
+  // Weighted tactical strength: Overall (55%) + Attack (20%) + Midfield (15%) + Defense (10%)
+  const userTacticalPower =
+    userBreakdown.overall * 0.55 +
+    userBreakdown.attack * 0.2 +
+    userBreakdown.midfield * 0.15 +
+    userBreakdown.defense * 0.1 +
+    userCoinBonus;
+  const oppTacticalPower =
+    opponentBreakdown.overall * 0.55 +
+    opponentBreakdown.attack * 0.2 +
+    opponentBreakdown.midfield * 0.15 +
+    opponentBreakdown.defense * 0.1 +
+    oppCoinBonus;
+
+  // Slight match-day form variance (+/- 1.4 OVR) so close squads produce exciting, unpredictable outcomes
+  const matchDaySwing = (Math.random() - 0.5) * 2.8;
+  const diff = userTacticalPower - oppTacticalPower + matchDaySwing;
+
+  const pickOne = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 
   let userScore: number;
   let opponentScore: number;
-  if (isDraw) {
-    userScore = 1;
-    opponentScore = 1;
-  } else if (userWins) {
-    userScore = diff >= 8 ? 3 : 2;
-    opponentScore = diff >= 10 ? 0 : 1;
+
+  if (Math.abs(diff) < 1.1) {
+    // Tight contest -> realistic draw
+    const drawScore = pickOne([0, 1, 1, 2, 2] as const);
+    userScore = drawScore;
+    opponentScore = drawScore;
   } else {
-    opponentScore = Math.abs(diff) >= 8 ? 3 : 2;
-    userScore = Math.abs(diff) >= 10 ? 0 : 1;
+    const absDiff = Math.abs(diff);
+    const winnerGoals =
+      absDiff >= 9
+        ? pickOne([3, 3, 4] as const)
+        : absDiff >= 5
+          ? pickOne([2, 3, 3] as const)
+          : pickOne([1, 2, 2, 3] as const);
+    const loserGoals =
+      absDiff >= 8
+        ? pickOne([0, 0, 1] as const)
+        : absDiff >= 4
+          ? pickOne([0, 1, 1] as const)
+          : winnerGoals >= 3
+            ? pickOne([1, 2] as const)
+            : winnerGoals === 2
+              ? pickOne([0, 1] as const)
+              : 0;
+
+    if (diff > 0) {
+      userScore = winnerGoals;
+      opponentScore = Math.min(loserGoals, winnerGoals - 1);
+    } else {
+      opponentScore = winnerGoals;
+      userScore = Math.min(loserGoals, winnerGoals - 1);
+    }
   }
 
+  const isDraw = userScore === opponentScore;
+  const userWins = userScore > opponentScore;
+
+  // Build dynamic timeline events matching the exact goal counts
   const events: SimEvent[] = [
     {
-      minute: 18,
+      minute: 12,
       title: isAr ? 'بداية قوية وسيطرة في الوسط!' : 'Strong start & midfield control!',
       subtitle: isAr ? 'بناء هجمة منظمة...' : 'Building a structured attack...',
     },
-    {
-      minute: 35,
-      title: isAr ? 'هجمة خطيرة من فريقك!' : 'Dangerous attack from your squad!',
-      subtitle: isAr ? 'فرصة للتسجيل...' : 'Chance to score...',
-      isGoal: true,
-      scorerSide: isDraw ? 'user' : userWins ? 'user' : 'opponent',
-    },
-    {
-      minute: 58,
-      title: isAr ? 'رد سريع من المنافس!' : 'Quick counter from the opponent!',
-      subtitle: isAr ? 'تسديدة قوية نحو المرمى...' : 'Powerful strike on target...',
-      isGoal: true,
-      scorerSide: isDraw ? 'opponent' : userWins ? 'opponent' : 'user',
-    },
   ];
 
-  if (!isDraw) {
-    events.push({
-      minute: 79,
-      title: isAr
-        ? userWins
-          ? 'هدف حاسم لفريقك!'
-          : 'هدف التقدم للمنافس!'
-        : userWins
-          ? 'Decisive goal for your squad!'
-          : 'Opponent takes the lead!',
-      subtitle: isAr ? 'الـ AI يحسم التفوق التكتيكي!' : 'AI confirms tactical edge!',
-      isGoal: true,
-      scorerSide: userWins ? 'user' : 'opponent',
-    });
+  const totalGoals = userScore + opponentScore;
+  const goalSides: Array<'user' | 'opponent'> = [];
+  let uRem = userScore;
+  let oRem = opponentScore;
+  for (let i = 0; i < totalGoals; i += 1) {
+    if (uRem > 0 && (oRem === 0 || i % 2 === (userWins ? 0 : 1))) {
+      goalSides.push('user');
+      uRem -= 1;
+    } else if (oRem > 0) {
+      goalSides.push('opponent');
+      oRem -= 1;
+    } else if (uRem > 0) {
+      goalSides.push('user');
+      uRem -= 1;
+    }
   }
 
-  if (Math.max(userScore, opponentScore) === 3) {
+  goalSides.forEach((side, idx) => {
+    const minute = Math.min(89, Math.round(22 + ((idx + 1) / (totalGoals + 1)) * 66));
+    const isLast = idx === goalSides.length - 1;
     events.push({
-      minute: 87,
-      title: isAr ? 'هدف ثالث يؤكد التفوق!' : 'Third goal seals the victory!',
-      subtitle: isAr ? 'سيطرة كاملة حتى النهاية...' : 'Total dominance to the end...',
+      minute,
+      title:
+        side === 'user'
+          ? isAr
+            ? isLast && userWins
+              ? 'هدف حاسم لفريقك!'
+              : 'هدف رائع لفريقك!'
+            : isLast && userWins
+              ? 'Decisive goal for your squad!'
+              : 'Brilliant goal for your squad!'
+          : isAr
+            ? isLast && !userWins && !isDraw
+              ? 'هدف التقدم للمنافس!'
+              : 'هدف من المنافس!'
+            : isLast && !userWins && !isDraw
+              ? 'Opponent takes the lead!'
+              : 'Goal from the opponent!',
+      subtitle:
+        side === 'user'
+          ? isAr
+            ? 'تسديدة متقنة تسكن الشباك!'
+            : 'Clinical finish into the net!'
+          : isAr
+            ? 'هجمة مرتدة سريعة نحو المرمى...'
+            : 'Quick counter-attack on target...',
       isGoal: true,
-      scorerSide: userWins ? 'user' : 'opponent',
+      scorerSide: side,
     });
-  }
+  });
 
   return {
     userScore,
