@@ -19,6 +19,7 @@ import { useAuth } from '@clerk/clerk-expo';
 
 import { useTranslation } from '../../src/i18n';
 import { useLanguageStore } from '../../src/i18n/store';
+import { useAppFeaturesStore } from '../../src/stores/appFeaturesStore';
 import { useAppFont, useScreenFont } from '../../utils/fontSetup';
 import { getDailyAuctionUsage } from '../../services/playerAuction.service';
 import {
@@ -53,11 +54,14 @@ export default function PlayerAuctionHomeScreen() {
   const [activeTab, setActiveTab] = useState<AuctionTabKey>('auction');
   const [refreshing, setRefreshing] = useState(false);
   const startingMatchRef = useRef(false);
+  const adsEnabled = useAppFeaturesStore((s) => s.adsEnabled);
 
-  // Preload interstitial ad as soon as user enters the auction hub
+  // Preload interstitial ad as soon as user enters the auction hub or remote ads flag flips on
   useEffect(() => {
-    preloadAuctionInterstitial();
-  }, []);
+    if (adsEnabled) {
+      preloadAuctionInterstitial();
+    }
+  }, [adsEnabled]);
 
   // Proportional hero height matching Figma 430x445 exactly
   const heroHeight = useMemo(

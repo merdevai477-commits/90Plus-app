@@ -35,10 +35,10 @@ export const useAppFeaturesStore = create<AppFeaturesState>((set, get) => ({
       void (async () => {
         try {
           const data = await fetchAppFeatures();
-          const busted = await applyFootballCacheEpoch(data.features.footballCacheEpoch);
-          const wc = data.features.worldCupTab;
           const adsEnabled = data.features.ads?.enabled === true;
           setRemoteAdsEnabled(adsEnabled);
+          const busted = await applyFootballCacheEpoch(data.features.footballCacheEpoch);
+          const wc = data.features.worldCupTab;
           const next = {
             worldCupEnabled: wc.enabled,
             worldCupLocked: wc.locked,
@@ -71,10 +71,10 @@ export const useAppFeaturesStore = create<AppFeaturesState>((set, get) => ({
     hydratePromise = (async () => {
       try {
         const data = await fetchAppFeatures();
-        await applyFootballCacheEpoch(data.features.footballCacheEpoch);
-        const wc = data.features.worldCupTab;
         const adsEnabled = data.features.ads?.enabled === true;
         setRemoteAdsEnabled(adsEnabled);
+        await applyFootballCacheEpoch(data.features.footballCacheEpoch);
+        const wc = data.features.worldCupTab;
         const next = {
           worldCupEnabled: wc.enabled,
           worldCupLocked: wc.locked,

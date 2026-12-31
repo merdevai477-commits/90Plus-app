@@ -1,9 +1,10 @@
 import { logger } from './logger';
 import { adsConfig, isConfiguredProductionAdUnit } from './adsConfig';
 import { releaseFullscreen, tryAcquireFullscreen } from './fullscreenAdCoordinator';
+import { useAppFeaturesStore } from '../src/stores/appFeaturesStore';
 
 const LOAD_TIMEOUT_MS = 12000;
-const WAIT_BEFORE_AUCTION_MS = 2800;
+const WAIT_BEFORE_AUCTION_MS = 4500;
 
 type ShowableInterstitial = {
   show: () => Promise<void>;
@@ -60,8 +61,27 @@ export function preloadAuctionInterstitial(): void {
 export async function showAuctionInterstitialBeforeMatch(): Promise<'shown' | 'skipped'> {
   if (inFlight) return 'skipped';
 
+  // Ensure remote feature flags have hydrated at least once before checking
+  if (!adsConfig.isRemoteAdsEnabled() && !useAppFeaturesStore.getState().hydrated) {
+    try {
+      await Promise.race([
+        useAppFeaturesStore.getState().hydrate(),
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    } catch {
+      // Non-fatal
+    }
+  }
+
   const unitId = adsConfig.getServedAuctionInterstitialAdUnitId();
-  if (!unitId) return 'skipped';
+  if (!unitId) {
+    logger.info('[ads] Auction interstitial skipped: no active unitId', {
+      remoteEnabled: adsConfig.isRemoteAdsEnabled(),
+      localEnabled: adsConfig.isAdsEnabled,
+      auctionEnabled: adsConfig.auctionInterstitialEnabled,
+    });
+    return 'skipped';
+  }
 
   if (adsConfig.shouldUseTestAds() && isConfiguredProductionAdUnit(unitId)) {
     logger.error('[ads] Refused to request a production auction interstitial during development');
@@ -191,7 +211,12 @@ async function loadShowableInterstitial(adUnitId: string): Promise<ShowableInter
     };
 
     remember(interstitial.addAdEventListener(AdEventType.LOADED, () => finish(true)));
-    remember(interstitial.addAdEventListener(AdEventType.ERROR, () => finish(false)));
+    remember(
+      interstitial.addAdEventListener(AdEventType.ERROR, (err?: unknown) => {
+        logger.warn('[ads] Auction interstitial load error', { adUnitId, err });
+        finish(false);
+      }),
+    );
 
     const timer = setTimeout(() => finish(false), LOAD_TIMEOUT_MS);
 
