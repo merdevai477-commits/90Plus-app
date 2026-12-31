@@ -27,7 +27,7 @@ import {
 import type { AuctionPlayer, AuctionPositionSlot } from './auctionTypes';
 import { AuctionTopBar } from './AuctionTopBar';
 
-const PITCH_BG = require('../../assets/images/auction/pitch-stadium-bg.png');
+const PITCH_BG = require('../../assets/images/auction/pitch-stadium-bg.jpg');
 
 interface AuctionFormationStepProps {
   squad: AuctionPlayer[];

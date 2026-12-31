@@ -55,7 +55,7 @@ const GAVEL_ICON = require('../../assets/images/auction/gavel.svg');
 const COIN_STAR_ICON = require('../../assets/images/auction/coin-star.svg');
 const TIMER_ICON = require('../../assets/images/auction/timer.svg');
 const STADIUM_ARENA_DARK_BG = require('../../assets/images/king-of-predictions/stadium-game.jpg');
-const STADIUM_ARENA_LIGHT_BG = require('../../assets/images/auction/pitch-stadium-bg.png');
+const STADIUM_ARENA_LIGHT_BG = require('../../assets/images/auction/pitch-stadium-bg.jpg');
 
 const ROUND_SECONDS = 30;
 const MYSTERY_ROUND_IDX = 5; // Round 6 of 11

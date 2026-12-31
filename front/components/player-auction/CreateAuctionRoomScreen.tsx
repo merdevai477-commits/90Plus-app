@@ -36,7 +36,7 @@ import { useAppFont, useScreenFont } from '../../utils/fontSetup';
 
 import { AuctionTopBar } from './AuctionTopBar';
 
-const PITCH_BG = require('../../assets/images/auction/pitch-stadium-bg.png');
+const PITCH_BG = require('../../assets/images/auction/pitch-stadium-bg.jpg');
 const COIN_STAR_ICON = require('../../assets/images/auction/coin-star.svg');
 
 const BUDGET_STEPS: Array<100 | 200 | 300> = [100, 200, 300];

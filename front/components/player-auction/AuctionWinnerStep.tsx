@@ -7,7 +7,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import type { AuctionSimulationResult, AuctionWonPlayer } from './auctionTypes';
 import { computeAuctionDealAwards, formatCoins } from './auctionEngine';
 
-const WINNER_BG = require('../../assets/images/auction/winner-stadium-bg.png');
+const WINNER_BG = require('../../assets/images/auction/winner-stadium-bg.jpg');
 const WINNER_TROPHY = require('../../assets/images/auction/winner-trophy.png');
 
 interface AuctionWinnerStepProps {

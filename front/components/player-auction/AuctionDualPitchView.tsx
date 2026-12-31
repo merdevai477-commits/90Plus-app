@@ -23,7 +23,7 @@ import type {
   AuctionPositionSlot,
 } from './auctionTypes';
 
-const PITCH_BG = require('../../assets/images/auction/pitch-stadium-bg.png');
+const PITCH_BG = require('../../assets/images/auction/pitch-stadium-bg.jpg');
 
 export type SlotHighlightKind = 'won' | 'backup';
 
