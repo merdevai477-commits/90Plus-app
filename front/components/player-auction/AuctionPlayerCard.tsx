@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 
 import {
   scores365AthleteCutoutCandidates,
@@ -201,39 +200,25 @@ export const AuctionPlayerCard = React.memo(function AuctionPlayerCard({
               onError={handlePhotoError}
             />
           ) : (
-            <View style={styles.borderlessPortraitWrap}>
+            <View
+              style={[
+                styles.headshotFrame,
+                {
+                  width: Math.round(width * 0.56),
+                  height: Math.round(width * 0.56),
+                  borderRadius: Math.round(width * 0.28),
+                  marginBottom: Math.round(height * 0.025),
+                },
+              ]}
+            >
               <Image
                 source={{ uri: activePhotoUri }}
-                style={styles.borderlessPortraitPhoto}
+                style={styles.headshotPhoto}
                 contentFit="cover"
                 contentPosition="top"
                 cachePolicy="memory-disk"
                 recyclingKey={`auction-headshot-${player.id}-${photoIdx}`}
-                priority="high"
                 onError={handlePhotoError}
-              />
-              {/* Soft edge vignette blending portrait smoothly into the card interior with zero hard borders */}
-              <LinearGradient
-                colors={['rgba(52, 14, 118, 0.72)', 'rgba(52, 14, 118, 0)']}
-                start={{ x: 0.5, y: 0 }}
-                end={{ x: 0.5, y: 0.24 }}
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
-              />
-              <LinearGradient
-                colors={['rgba(52, 14, 118, 0)', 'rgba(52, 14, 118, 0.65)']}
-                start={{ x: 0.5, y: 0.76 }}
-                end={{ x: 0.5, y: 1 }}
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
-              />
-              <LinearGradient
-                colors={['rgba(52, 14, 118, 0.75)', 'rgba(52, 14, 118, 0)', 'rgba(52, 14, 118, 0)', 'rgba(52, 14, 118, 0.75)']}
-                locations={[0, 0.18, 0.82, 1]}
-                start={{ x: 0, y: 0.5 }}
-                end={{ x: 1, y: 0.5 }}
-                style={StyleSheet.absoluteFill}
-                pointerEvents="none"
               />
             </View>
           )
@@ -371,13 +356,18 @@ const styles = StyleSheet.create({
     width: '116%',
     height: '94%',
   },
-  borderlessPortraitWrap: {
-    width: '92%',
-    height: '95%',
+  headshotFrame: {
     overflow: 'hidden',
-    position: 'relative',
+    borderWidth: 2.5,
+    borderColor: 'rgba(245, 200, 90, 0.9)',
+    backgroundColor: '#2A0E6B',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 6,
+    elevation: 4,
   },
-  borderlessPortraitPhoto: {
+  headshotPhoto: {
     width: '100%',
     height: '100%',
   },
