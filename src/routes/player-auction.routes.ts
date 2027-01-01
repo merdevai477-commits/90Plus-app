@@ -3,7 +3,9 @@
  */
 
 import { Router, type Request, type Response } from 'express';
+import { getAuth } from '@clerk/express';
 import { ErrorCode, sendError } from '../constants/errors';
+import { requireAuth } from '../middleware/clerk.middleware';
 import { logger } from '../utils/logger';
 import {
   analyzeAuctionSquads,
@@ -22,6 +24,22 @@ import {
 } from '../services/player-auction.service';
 
 const router = Router();
+
+function resolveAuthUserId(req: Request): string | undefined {
+  try {
+    if (typeof req.auth === 'function') {
+      const auth = getAuth(req);
+      if (auth?.userId) return auth.userId;
+    }
+  } catch {
+    // Fall through to object-style req.auth attached by requireAuth
+  }
+  if (req.auth && typeof req.auth === 'object' && typeof req.auth.userId === 'string' && req.auth.userId) {
+    return req.auth.userId;
+  }
+  if (req.authContext?.userId) return req.authContext.userId;
+  return undefined;
+}
 
 function resolveLang(req: Request): AuctionLang {
   const raw = String(req.query.lang ?? req.headers['accept-language'] ?? 'ar').toLowerCase();
@@ -113,7 +131,7 @@ router.post('/rooms', async (req: Request, res: Response): Promise<void> => {
       durationMinutes?: number;
     };
 
-    const hostUserId = req.auth?.userId || body.hostUserId || `guest-${Date.now()}`;
+    const hostUserId = resolveAuthUserId(req) || body.hostUserId || `guest-${Date.now()}`;
     if (!body.homeTeam?.name || !body.awayTeam?.name) {
       sendError(req, res, ErrorCode.VALIDATION, 'Two teams are required to create a room');
       return;
@@ -163,7 +181,7 @@ router.post('/rooms/:code/join', async (req: Request, res: Response): Promise<vo
   try {
     const rawCode = Array.isArray(req.params.code) ? req.params.code[0] : req.params.code;
     const body = (req.body ?? {}) as { userId?: string; name?: string; avatar?: string | null };
-    const userId = req.auth?.userId || body.userId || `guest-${Date.now()}`;
+    const userId = resolveAuthUserId(req) || body.userId || `guest-${Date.now()}`;
     const room = await joinAuctionRoom(rawCode, {
       userId,
       name: body.name || 'Player',
@@ -184,7 +202,7 @@ router.post('/rooms/:code/ready', async (req: Request, res: Response): Promise<v
   try {
     const rawCode = Array.isArray(req.params.code) ? req.params.code[0] : req.params.code;
     const body = (req.body ?? {}) as { userId?: string };
-    const userId = req.auth?.userId || body.userId || '';
+    const userId = resolveAuthUserId(req) || body.userId || '';
     const room = await setAuctionRoomGuestReady(rawCode, userId);
     if (!room) {
       sendError(req, res, ErrorCode.NOT_FOUND, 'Room not found');
@@ -201,7 +219,7 @@ router.post('/rooms/:code/start', async (req: Request, res: Response): Promise<v
   try {
     const rawCode = Array.isArray(req.params.code) ? req.params.code[0] : req.params.code;
     const body = (req.body ?? {}) as { userId?: string };
-    const userId = req.auth?.userId || body.userId || '';
+    const userId = resolveAuthUserId(req) || body.userId || '';
     const { room, error } = await startAuctionRoom(rawCode, userId);
     if (!room) {
       sendError(req, res, ErrorCode.NOT_FOUND, 'Room not found');
@@ -224,7 +242,7 @@ router.post('/rooms/:code/start', async (req: Request, res: Response): Promise<v
 
 router.get('/leaderboard', async (req: Request, res: Response): Promise<void> => {
   try {
-    const userId = req.auth?.userId || (typeof req.query.userId === 'string' ? req.query.userId : undefined);
+    const userId = resolveAuthUserId(req) || (typeof req.query.userId === 'string' ? req.query.userId : undefined);
     const limit = Math.min(100, Math.max(10, Number.parseInt(String(req.query.limit ?? '50'), 10) || 50));
     const data = await getAuctionLeaderboard(userId, limit);
     res.json({ success: true, data });
@@ -236,7 +254,7 @@ router.get('/leaderboard', async (req: Request, res: Response): Promise<void> =>
 
 router.get('/daily-usage', async (req: Request, res: Response): Promise<void> => {
   try {
-    const userId = req.auth?.userId || (typeof req.query.userId === 'string' ? req.query.userId : '');
+    const userId = resolveAuthUserId(req) || (typeof req.query.userId === 'string' ? req.query.userId : '');
     const usage = await getDailyAuctionUsageServer(userId);
     res.json({ success: true, data: usage });
   } catch (err) {
@@ -245,7 +263,7 @@ router.get('/daily-usage', async (req: Request, res: Response): Promise<void> =>
   }
 });
 
-router.post('/complete', async (req: Request, res: Response): Promise<void> => {
+router.post('/complete', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const body = (req.body ?? {}) as {
       sessionId?: string;
@@ -259,7 +277,7 @@ router.post('/complete', async (req: Request, res: Response): Promise<void> => {
       matchTitle?: string;
     };
 
-    const userId = req.auth?.userId;
+    const userId = resolveAuthUserId(req);
     if (!userId) {
       sendError(req, res, ErrorCode.AUTHENTICATION, 'Authentication required to record auction result');
       return;
@@ -267,7 +285,7 @@ router.post('/complete', async (req: Request, res: Response): Promise<void> => {
 
     const usage = await getDailyAuctionUsageServer(userId);
     if (usage.remaining <= 0) {
-      sendError(req, res, ErrorCode.RATE_LIMIT, 'Daily auction limit (10 matches) reached');
+      sendError(req, res, ErrorCode.RATE_LIMIT, 'Daily auction limit (30 matches) reached');
       return;
     }
 
