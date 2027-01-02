@@ -755,9 +755,10 @@ export function simulateAuctionMatch(
     opponentBreakdown.defense * 0.1 +
     oppCoinBonus;
 
-  // Slight match-day form variance (+/- 1.6 OVR) for exciting, realistic outcomes
-  const matchDaySwing = (Math.random() - 0.5) * 3.2;
-  const diff = userTacticalPower - oppTacticalPower + matchDaySwing;
+  // Stronger squad takes primary priority: small swing only applies when squads are closely matched
+  const rawDiff = userTacticalPower - oppTacticalPower;
+  const matchDaySwing = (Math.random() - 0.5) * 1.4;
+  const diff = Math.abs(rawDiff) >= 1.5 ? rawDiff : rawDiff + matchDaySwing;
 
   const pickOne = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
 

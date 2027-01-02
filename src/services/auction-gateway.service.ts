@@ -125,27 +125,63 @@ function simulateServerMatch(
   p2Strength: number;
   events: SimEvent[];
 } {
-  const avg = (list: AuctionPlayerDTO[]) =>
-    list.length > 0 ? list.reduce((s, p) => s + p.rating, 0) / list.length : 74;
+  const avg = (list: AuctionPlayerDTO[], fallback = 74) =>
+    list.length > 0 ? list.reduce((s, p) => s + p.rating, 0) / list.length : fallback;
 
-  const p1Avg = avg(p1Squad);
-  const p2Avg = avg(p2Squad);
-  const budgetBonus = (b: number) => Math.min(2, (b / Math.max(1, initialBudget)) * 2);
-  const p1Power = p1Avg + budgetBonus(p1Budget);
-  const p2Power = p2Avg + budgetBonus(p2Budget);
+  const computePower = (squad: AuctionPlayerDTO[], budget: number) => {
+    const overall = avg(squad, 74);
+    const attack = avg(squad.filter((p) => p.group === 'FWD'), overall);
+    const midfield = avg(squad.filter((p) => p.group === 'MID'), overall);
+    const defense = avg(squad.filter((p) => p.group === 'DEF' || p.group === 'GK'), overall);
+    const budgetBonus = Math.min(0.6, (Math.max(0, budget) / Math.max(1, initialBudget)) * 0.6);
+    return overall * 0.55 + attack * 0.2 + midfield * 0.15 + defense * 0.1 + budgetBonus;
+  };
+
+  const p1Power = computePower(p1Squad, p1Budget);
+  const p2Power = computePower(p2Squad, p2Budget);
 
   const p1Strength = Math.max(52, Math.min(96, Math.round(p1Power)));
   const p2Strength = Math.max(52, Math.min(96, Math.round(p2Power)));
 
-  const diff = p1Power - p2Power;
-  let p1Score = Math.max(0, Math.min(5, Math.round(1.4 + diff / 7 + (Math.random() * 1.8 - 0.9))));
-  let p2Score = Math.max(0, Math.min(5, Math.round(1.4 - diff / 7 + (Math.random() * 1.8 - 0.9))));
+  // Stronger squad takes priority: small match-day variance only affects nearly equal squads
+  const rawDiff = p1Power - p2Power;
+  const swing = (Math.random() - 0.5) * 1.2;
+  const diff = Math.abs(rawDiff) >= 1.5 ? rawDiff : rawDiff + swing;
 
-  // Keep close matches able to end in a real draw (for 1-pt draw ranking)
-  if (Math.abs(diff) < 1.5 && Math.random() < 0.35) {
-    const tied = Math.max(0, Math.min(3, Math.round((p1Score + p2Score) / 2)));
+  const pickOne = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
+  let p1Score: number;
+  let p2Score: number;
+
+  if (Math.abs(diff) < 0.85) {
+    const tied = pickOne([0, 1, 1, 2, 2] as const);
     p1Score = tied;
     p2Score = tied;
+  } else {
+    const absDiff = Math.abs(diff);
+    const winnerGoals =
+      absDiff >= 8
+        ? pickOne([3, 3, 4] as const)
+        : absDiff >= 4
+          ? pickOne([2, 3, 3] as const)
+          : pickOne([1, 2, 2, 3] as const);
+    const loserGoals =
+      absDiff >= 7
+        ? pickOne([0, 0, 1] as const)
+        : absDiff >= 3.5
+          ? pickOne([0, 1, 1] as const)
+          : winnerGoals >= 3
+            ? pickOne([1, 2] as const)
+            : winnerGoals === 2
+              ? pickOne([0, 1] as const)
+              : 0;
+
+    if (diff > 0) {
+      p1Score = winnerGoals;
+      p2Score = Math.min(loserGoals, winnerGoals - 1);
+    } else {
+      p2Score = winnerGoals;
+      p1Score = Math.min(loserGoals, winnerGoals - 1);
+    }
   }
 
   const winnerSide: 'p1' | 'p2' | 'draw' =

@@ -33,6 +33,9 @@ interface AuctionRankingTabProps {
 }
 
 function resolveRemaining(entry: AuctionLeaderboardEntry): number {
+  if (typeof entry.remainingMatches === 'number' && Number.isFinite(entry.remainingMatches)) {
+    return Math.max(0, Math.min(DAILY_AUCTION_LIMIT, entry.remainingMatches));
+  }
   const played = Math.max(0, Math.min(DAILY_AUCTION_LIMIT, entry.matchesPlayed ?? 0));
   return Math.max(0, DAILY_AUCTION_LIMIT - played);
 }

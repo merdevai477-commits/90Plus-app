@@ -24,6 +24,7 @@ interface AuctionMatchCardProps {
   match: AuctionMatchItem;
   bidLabel: string;
   isDark?: boolean;
+  disabledByDailyLimit?: boolean;
   boldFont: string;
   mediumFont: string;
   onPressBid: (match: AuctionMatchItem) => void;
@@ -31,6 +32,7 @@ interface AuctionMatchCardProps {
 
 const GOLD_GRADIENT = ['#FDE68A', '#FACC15', '#F59E0B'] as const;
 const PURPLE_GRADIENT = ['#8B3DFF', '#6A2BD9', '#4C1D95'] as const;
+const DISABLED_GRADIENT = ['#9CA3AF', '#6B7280', '#4B5563'] as const;
 
 function CrestBubble({ uri }: { uri: string | null }) {
   return (
@@ -54,6 +56,7 @@ function CrestBubble({ uri }: { uri: string | null }) {
 export const AuctionMatchCard = memo(function AuctionMatchCard({
   match,
   bidLabel,
+  disabledByDailyLimit = false,
   boldFont,
   mediumFont,
   onPressBid,
@@ -124,14 +127,29 @@ export const AuctionMatchCard = memo(function AuctionMatchCard({
             accessibilityLabel={`${bidLabel} ${match.homeName}`}
           >
             <LinearGradient
-              colors={GOLD_GRADIENT}
+              colors={disabledByDailyLimit ? DISABLED_GRADIENT : GOLD_GRADIENT}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={styles.legendsBidButton}
+              style={[
+                styles.legendsBidButton,
+                disabledByDailyLimit && styles.disabledBidButton,
+              ]}
             >
-              <Text style={[styles.legendsBidText, { fontFamily: boldFont }]}>{bidLabel}</Text>
+              <Text
+                style={[
+                  styles.legendsBidText,
+                  { fontFamily: boldFont },
+                  disabledByDailyLimit && styles.disabledBidText,
+                ]}
+              >
+                {bidLabel}
+              </Text>
               <View style={styles.gavelWrap}>
-                <MaterialCommunityIcons name="gavel" size={20} color="#2E1065" />
+                <MaterialCommunityIcons
+                  name="gavel"
+                  size={20}
+                  color={disabledByDailyLimit ? '#E5E7EB' : '#2E1065'}
+                />
               </View>
             </LinearGradient>
           </TouchableOpacity>
@@ -201,14 +219,29 @@ export const AuctionMatchCard = memo(function AuctionMatchCard({
           accessibilityLabel={`${bidLabel} ${match.homeName} vs ${match.awayName}`}
         >
           <LinearGradient
-            colors={PURPLE_GRADIENT}
+            colors={disabledByDailyLimit ? DISABLED_GRADIENT : PURPLE_GRADIENT}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={styles.bidButton}
+            style={[
+              styles.bidButton,
+              disabledByDailyLimit && styles.disabledBidButton,
+            ]}
           >
-            <Text style={[styles.bidButtonText, { fontFamily: boldFont }]}>{bidLabel}</Text>
+            <Text
+              style={[
+                styles.bidButtonText,
+                { fontFamily: boldFont },
+                disabledByDailyLimit && styles.disabledBidText,
+              ]}
+            >
+              {bidLabel}
+            </Text>
             <View style={styles.gavelWrap}>
-              <MaterialCommunityIcons name="gavel" size={19} color="#FFFFFF" />
+              <MaterialCommunityIcons
+                name="gavel"
+                size={19}
+                color={disabledByDailyLimit ? '#E5E7EB' : '#FFFFFF'}
+              />
             </View>
           </LinearGradient>
         </TouchableOpacity>
@@ -436,6 +469,14 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  disabledBidButton: {
+    borderColor: 'rgba(209, 213, 219, 0.35)',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  disabledBidText: {
+    color: '#F3F4F6',
   },
   gavelWrap: {
     transform: [{ scaleX: -1 }],

@@ -208,8 +208,8 @@ export default function PlayerAuctionHomeScreen() {
           toastManager.showInfo(
             isAr ? 'الحد اليومي للمزاد' : 'Daily Auction Limit',
             isAr
-              ? 'لقد لعبت 30 مباراة اليوم (الحد الأقصى اليومي). نراك غداً!'
-              : 'You have played all 30 daily auction matches. Come back tomorrow!',
+              ? 'خلصت الـ 30 مباراة بتوع النهارده — تعالى بكرة!'
+              : 'You finished all 30 matches for today — come back tomorrow!',
           );
           return;
         }
@@ -353,6 +353,7 @@ export default function PlayerAuctionHomeScreen() {
           <AuctionMatchCard
             match={item.match}
             bidLabel={t.playerAuction.bidNow}
+            disabledByDailyLimit={remainingToday !== null && remainingToday <= 0}
             boldFont={boldFont}
             mediumFont={mediumFont}
             onPressBid={handleBidMatch}
@@ -360,7 +361,7 @@ export default function PlayerAuctionHomeScreen() {
         </View>
       );
     },
-    [boldFont, handleBidMatch, isAr, mediumFont, t.playerAuction.bidNow],
+    [boldFont, handleBidMatch, isAr, mediumFont, remainingToday, t.playerAuction.bidNow],
   );
 
   return (

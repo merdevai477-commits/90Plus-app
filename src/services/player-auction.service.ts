@@ -908,6 +908,11 @@ async function ensureAuctionTables(): Promise<void> {
 
 export const MAX_DAILY_AUCTION_PLAYS = 30;
 
+function startOfTodayUtc(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+}
+
 export async function getDailyAuctionUsageServer(userId: string): Promise<{
   played: number;
   remaining: number;
@@ -917,11 +922,13 @@ export async function getDailyAuctionUsageServer(userId: string): Promise<{
     return { played: 0, remaining: MAX_DAILY_AUCTION_PLAYS, limit: MAX_DAILY_AUCTION_PLAYS };
   }
   await ensureAuctionTables();
-  const stats = await prisma.auctionPlayerStats.findUnique({
-    where: { userId },
-    select: { matchesPlayed: true },
+  const playedToday = await prisma.auctionMatchRecord.count({
+    where: {
+      userId,
+      createdAt: { gte: startOfTodayUtc() },
+    },
   });
-  const played = Math.min(MAX_DAILY_AUCTION_PLAYS, stats?.matchesPlayed ?? 0);
+  const played = Math.min(MAX_DAILY_AUCTION_PLAYS, playedToday);
   return {
     played,
     remaining: Math.max(0, MAX_DAILY_AUCTION_PLAYS - played),
@@ -1017,32 +1024,34 @@ export async function recordAuctionMatchResult(params: {
     };
   }
 
-  // Enforce the 30-match ranked season cap: once a user finishes 30 ranked matches,
-  // their league standings record is locked at 30 matches (remaining = 0).
-  const currentStats = await prisma.auctionPlayerStats.findUnique({
-    where: { userId: params.userId },
-  });
-  if (currentStats && currentStats.matchesPlayed >= MAX_DAILY_AUCTION_PLAYS) {
+  // Enforce the true 30-match DAILY cap (resets at 00:00 UTC each day)
+  const dailyUsage = await getDailyAuctionUsageServer(params.userId);
+  if (dailyUsage.remaining <= 0) {
+    const currentStats = await prisma.auctionPlayerStats.findUnique({
+      where: { userId: params.userId },
+    });
     return {
       outcome,
       pointsAwarded: 0,
       xpAwarded: 0,
       coinsAwarded: 0,
       alreadyRecorded: true,
-      stats: {
-        rank: 0,
-        userId: currentStats.userId,
-        displayName: currentStats.displayName,
-        avatar: currentStats.avatar,
-        points: currentStats.points,
-        wins: currentStats.wins,
-        draws: currentStats.draws,
-        losses: currentStats.losses,
-        matchesPlayed: currentStats.matchesPlayed,
-        remainingMatches: 0,
-        goalsFor: currentStats.goalsFor,
-        goalsAgainst: currentStats.goalsAgainst,
-      },
+      stats: currentStats
+        ? {
+            rank: 0,
+            userId: currentStats.userId,
+            displayName: currentStats.displayName,
+            avatar: currentStats.avatar,
+            points: currentStats.points,
+            wins: currentStats.wins,
+            draws: currentStats.draws,
+            losses: currentStats.losses,
+            matchesPlayed: currentStats.matchesPlayed,
+            remainingMatches: 0,
+            goalsFor: currentStats.goalsFor,
+            goalsAgainst: currentStats.goalsAgainst,
+          }
+        : null,
     };
   }
 
@@ -1197,20 +1206,48 @@ export async function getAuctionLeaderboard(
   const allSorted = [...rows].sort(compareAuctionLeaderboardRows);
   const topRows = allSorted.slice(0, limit);
 
-  const toEntry = (row: (typeof rows)[number], rank: number): AuctionLeaderboardEntryDTO => ({
-    rank,
-    userId: row.userId,
-    displayName: row.displayName,
-    avatar: row.avatar,
-    points: row.points,
-    wins: row.wins,
-    draws: row.draws,
-    losses: row.losses,
-    matchesPlayed: Math.min(MAX_DAILY_AUCTION_PLAYS, row.matchesPlayed),
-    remainingMatches: Math.max(0, MAX_DAILY_AUCTION_PLAYS - Math.min(MAX_DAILY_AUCTION_PLAYS, row.matchesPlayed)),
-    goalsFor: row.goalsFor,
-    goalsAgainst: row.goalsAgainst,
-  });
+  // Compute today's played count per user so `remainingMatches` reflects today's 30-match daily quota
+  const todayCountsMap = new Map<string, number>();
+  try {
+    const userIdsToCount = topRows.map((r) => r.userId);
+    if (userIdsToCount.length > 0 && typeof prisma.auctionMatchRecord.groupBy === 'function') {
+      const grouped = await prisma.auctionMatchRecord.groupBy({
+        by: ['userId'],
+        where: {
+          userId: { in: userIdsToCount },
+          createdAt: { gte: startOfTodayUtc() },
+        },
+        _count: { _all: true },
+      });
+      for (const g of grouped) {
+        todayCountsMap.set(g.userId, g._count._all);
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+
+  const toEntry = (
+    row: (typeof rows)[number],
+    rank: number,
+    playedTodayOverride?: number,
+  ): AuctionLeaderboardEntryDTO => {
+    const playedToday = playedTodayOverride ?? todayCountsMap.get(row.userId) ?? 0;
+    return {
+      rank,
+      userId: row.userId,
+      displayName: row.displayName,
+      avatar: row.avatar,
+      points: row.points,
+      wins: row.wins,
+      draws: row.draws,
+      losses: row.losses,
+      matchesPlayed: row.matchesPlayed,
+      remainingMatches: Math.max(0, MAX_DAILY_AUCTION_PLAYS - Math.min(MAX_DAILY_AUCTION_PLAYS, playedToday)),
+      goalsFor: row.goalsFor,
+      goalsAgainst: row.goalsAgainst,
+    };
+  };
 
   const entries: AuctionLeaderboardEntryDTO[] = topRows.map((row, idx) => toEntry(row, idx + 1));
 

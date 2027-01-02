@@ -5,6 +5,8 @@ jest.mock('../../lib/prisma', () => ({
     auctionMatchRecord: {
       findUnique: jest.fn(),
       create: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
+      groupBy: jest.fn().mockResolvedValue([]),
     },
     auctionPlayerStats: {
       findUnique: jest.fn(),
