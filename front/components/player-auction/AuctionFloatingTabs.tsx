@@ -1,6 +1,7 @@
 import React, { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 export type AuctionTabKey = 'info' | 'ranking' | 'auction';
 
@@ -19,6 +20,12 @@ interface AuctionFloatingTabsProps {
 
 const TABS: AuctionTabKey[] = ['info', 'ranking', 'auction'];
 
+function TabIcon({ tab, color }: { tab: AuctionTabKey; color: string }) {
+  if (tab === 'auction') return <MaterialCommunityIcons name="gavel" size={16} color={color} />;
+  if (tab === 'ranking') return <Ionicons name="trophy" size={15} color={color} />;
+  return <Ionicons name="information-circle" size={17} color={color} />;
+}
+
 export const AuctionFloatingTabs = memo(function AuctionFloatingTabs({
   activeTab,
   onSelectTab,
@@ -26,27 +33,25 @@ export const AuctionFloatingTabs = memo(function AuctionFloatingTabs({
   semiBoldFont,
   bottomOffset,
 }: AuctionFloatingTabsProps) {
-  const pillGradient: [string, string] = ['#FFFFFF', '#FCF9FF'];
-
   return (
     <View style={[styles.wrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
-      <LinearGradient
-        colors={pillGradient}
-        start={{ x: 0.05, y: 0.05 }}
-        end={{ x: 0.91, y: 0.95 }}
-        style={[
-          styles.container,
-          {
-            shadowColor: '#0C0A0E',
-            borderColor: 'rgba(106,43,217,0.06)',
-            borderWidth: StyleSheet.hairlineWidth,
-          },
-        ]}
-      >
+      <View style={styles.container}>
         {TABS.map((key) => {
           const active = activeTab === key;
-          const inactiveBg = '#FFFFFF';
-          const inactiveText = '#6B7280';
+          const content = (
+            <>
+              <TabIcon tab={key} color={active ? '#FFFFFF' : '#8B7FB0'} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.tabLabel,
+                  { color: active ? '#FFFFFF' : '#6B5E90', fontFamily: semiBoldFont },
+                ]}
+              >
+                {labels[key]}
+              </Text>
+            </>
+          );
 
           return (
             <Pressable
@@ -54,29 +59,24 @@ export const AuctionFloatingTabs = memo(function AuctionFloatingTabs({
               onPress={() => onSelectTab(key)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              style={[
-                styles.tab,
-                {
-                  backgroundColor: active ? '#6A2BD9' : inactiveBg,
-                },
-              ]}
+              style={styles.tabHit}
             >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.tabLabel,
-                  {
-                    color: active ? '#FFFFFF' : inactiveText,
-                    fontFamily: semiBoldFont,
-                  },
-                ]}
-              >
-                {labels[key]}
-              </Text>
+              {active ? (
+                <LinearGradient
+                  colors={['#8B3DFF', '#6A2BD9', '#4C1D95']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.tab}
+                >
+                  {content}
+                </LinearGradient>
+              ) : (
+                <View style={styles.tab}>{content}</View>
+              )}
             </Pressable>
           );
         })}
-      </LinearGradient>
+      </View>
     </View>
   );
 });
@@ -90,30 +90,40 @@ const styles = StyleSheet.create({
     zIndex: 20,
   },
   container: {
-    height: 51,
-    borderRadius: 69,
-    paddingHorizontal: 8,
+    height: 56,
+    borderRadius: 70,
+    paddingHorizontal: 7,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    shadowOffset: { width: 0, height: 5 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8.8,
-    elevation: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.97)',
+    borderWidth: 1,
+    borderColor: 'rgba(106, 43, 217, 0.14)',
+    shadowColor: '#2E1065',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 14,
+    elevation: 10,
+  },
+  tabHit: {
+    borderRadius: 51,
+    overflow: 'hidden',
   },
   tab: {
-    height: 39,
+    height: 42,
+    minWidth: 88,
     borderRadius: 51,
-    paddingHorizontal: 21,
-    paddingVertical: 8,
+    paddingHorizontal: 16,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
   tabLabel: {
-    fontSize: 12,
+    fontSize: 12.5,
     lineHeight: 18,
-    fontWeight: '600',
+    fontWeight: '700',
     textAlign: 'center',
   },
 });

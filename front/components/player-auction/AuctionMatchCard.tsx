@@ -29,6 +29,28 @@ interface AuctionMatchCardProps {
   onPressBid: (match: AuctionMatchItem) => void;
 }
 
+const GOLD_GRADIENT = ['#FDE68A', '#FACC15', '#F59E0B'] as const;
+const PURPLE_GRADIENT = ['#8B3DFF', '#6A2BD9', '#4C1D95'] as const;
+
+function CrestBubble({ uri }: { uri: string | null }) {
+  return (
+    <View style={styles.crestRing}>
+      <View style={styles.crestBubble}>
+        {uri ? (
+          <Image
+            source={{ uri }}
+            style={styles.clubCrest}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+          />
+        ) : (
+          <View style={styles.crestFallback} />
+        )}
+      </View>
+    </View>
+  );
+}
+
 export const AuctionMatchCard = memo(function AuctionMatchCard({
   match,
   bidLabel,
@@ -38,6 +60,8 @@ export const AuctionMatchCard = memo(function AuctionMatchCard({
 }: AuctionMatchCardProps) {
   if (match.category === 'legends') {
     const gradient = match.themeGradient ?? (['#3B0764', '#6D28D9', '#B45309'] as const);
+    const isWorld = match.id === 'world-legends';
+
     return (
       <View style={styles.legendsCardWrap}>
         {match.bannerImage ? (
@@ -47,57 +71,71 @@ export const AuctionMatchCard = memo(function AuctionMatchCard({
             contentFit="cover"
             cachePolicy="memory-disk"
           />
-        ) : null}
+        ) : (
+          <LinearGradient
+            colors={[gradient[0], gradient[1], gradient[2]]}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+
+        {/* Scrim: light at the top so the banner art shines, deep at the bottom for text/CTA legibility */}
         <LinearGradient
-          colors={
-            match.bannerImage
-              ? ['rgba(12, 6, 28, 0.48)', 'rgba(12, 6, 28, 0.68)', 'rgba(10, 5, 22, 0.92)']
-              : [gradient[0], gradient[1], gradient[2]]
-          }
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-          style={styles.legendsCardInner}
-        >
-          <View style={styles.legendsHeaderRow}>
-            <View style={styles.legendsIconCircle}>
-              <MaterialCommunityIcons
-                name={match.id === 'world-legends' ? 'crown' : 'star-four-points'}
-                size={22}
-                color="#FEF08A"
-              />
-            </View>
-            <View style={styles.legendsCopy}>
-              <Text style={[styles.legendsTitle, { fontFamily: boldFont }]}>
-                {match.badgeText || match.homeName}
+          colors={['rgba(14, 6, 32, 0.18)', 'rgba(14, 6, 32, 0.62)', 'rgba(10, 4, 24, 0.95)']}
+          locations={[0, 0.5, 1]}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
+
+        <View style={styles.legendsInner}>
+          <View style={styles.legendsTopRow}>
+            <View style={styles.legendsMetaPill}>
+              <MaterialCommunityIcons name="lightning-bolt" size={13} color="#FDE047" />
+              <Text style={[styles.legendsMetaText, { fontFamily: boldFont }]} numberOfLines={1}>
+                {match.timeLabel}
               </Text>
-              {match.subtitle ? (
-                <Text style={[styles.legendsSubtitle, { fontFamily: mediumFont }]} numberOfLines={2}>
-                  {match.subtitle}
-                </Text>
-              ) : null}
             </View>
+
+            <LinearGradient colors={GOLD_GRADIENT} style={styles.legendsIconRing}>
+              <View style={styles.legendsIconCore}>
+                <MaterialCommunityIcons
+                  name={isWorld ? 'crown' : 'star-four-points'}
+                  size={20}
+                  color="#FDE047"
+                />
+              </View>
+            </LinearGradient>
           </View>
 
-          <View style={styles.legendsMetaPill}>
-            <MaterialCommunityIcons name="lightning-bolt" size={14} color="#FEF08A" />
-            <Text style={[styles.legendsMetaText, { fontFamily: boldFont }]}>
-              {match.timeLabel}
+          <View style={styles.legendsCopy}>
+            <Text style={[styles.legendsTitle, { fontFamily: boldFont }]} numberOfLines={1}>
+              {match.badgeText || match.homeName}
             </Text>
+            {match.subtitle ? (
+              <Text style={[styles.legendsSubtitle, { fontFamily: mediumFont }]} numberOfLines={2}>
+                {match.subtitle}
+              </Text>
+            ) : null}
           </View>
 
           <TouchableOpacity
-            activeOpacity={0.86}
+            activeOpacity={0.88}
             onPress={() => onPressBid(match)}
             accessibilityRole="button"
             accessibilityLabel={`${bidLabel} ${match.homeName}`}
-            style={styles.legendsBidButton}
           >
-            <Text style={[styles.legendsBidText, { fontFamily: boldFont }]}>{bidLabel}</Text>
-            <View style={styles.gavelWrap}>
-              <MaterialCommunityIcons name="gavel" size={20} color="#2E1065" />
-            </View>
+            <LinearGradient
+              colors={GOLD_GRADIENT}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.legendsBidButton}
+            >
+              <Text style={[styles.legendsBidText, { fontFamily: boldFont }]}>{bidLabel}</Text>
+              <View style={styles.gavelWrap}>
+                <MaterialCommunityIcons name="gavel" size={20} color="#2E1065" />
+              </View>
+            </LinearGradient>
           </TouchableOpacity>
-        </LinearGradient>
+        </View>
       </View>
     );
   }
@@ -111,212 +149,217 @@ export const AuctionMatchCard = memo(function AuctionMatchCard({
           contentFit="cover"
           cachePolicy="memory-disk"
         />
-      ) : null}
+      ) : (
+        <LinearGradient colors={['#2A1060', '#1B0B3F']} style={StyleSheet.absoluteFill} />
+      )}
+
       <LinearGradient
-        colors={
-          match.bannerImage
-            ? ['rgba(10, 6, 22, 0.45)', 'rgba(10, 6, 22, 0.72)', 'rgba(8, 4, 18, 0.92)']
-            : ['#FFFFFF', '#F7F5FC', '#F3EDFF']
-        }
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0, y: 1 }}
-        style={styles.derbyCardInner}
-      >
-        {match.badgeText ? (
-          <View style={styles.derbyBadgePill}>
-            <Text style={[styles.derbyBadgeText, { fontFamily: boldFont }]}>
-              {match.badgeText}
-            </Text>
-          </View>
-        ) : null}
+        colors={['rgba(12, 6, 28, 0.42)', 'rgba(12, 6, 28, 0.74)', 'rgba(8, 4, 20, 0.94)']}
+        locations={[0, 0.55, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
 
-        <View style={styles.matchMeta}>
-          <View style={styles.teamsRow}>
-            <View style={styles.leftTeam}>
-              <View style={styles.crestBadgeCircle}>
-                {match.awayLogo ? (
-                  <Image
-                    source={{ uri: match.awayLogo }}
-                    style={styles.clubCrest}
-                    contentFit="contain"
-                    cachePolicy="memory-disk"
-                  />
-                ) : (
-                  <View style={styles.crestFallback} />
-                )}
-              </View>
-              <Text numberOfLines={1} style={[styles.teamName, { fontFamily: boldFont }]}>
-                {match.awayName}
-              </Text>
-            </View>
-
-            <View style={styles.vsBadge}>
-              <Text style={[styles.vsText, { fontFamily: boldFont }]}>VS</Text>
-            </View>
-
-            <View style={styles.rightTeam}>
-              <Text numberOfLines={1} style={[styles.teamName, { fontFamily: boldFont }]}>
-                {match.homeName}
-              </Text>
-              <View style={styles.crestBadgeCircle}>
-                {match.homeLogo ? (
-                  <Image
-                    source={{ uri: match.homeLogo }}
-                    style={styles.clubCrest}
-                    contentFit="contain"
-                    cachePolicy="memory-disk"
-                  />
-                ) : (
-                  <View style={styles.crestFallback} />
-                )}
-              </View>
-            </View>
-          </View>
-
-          <Text style={[styles.timeText, { fontFamily: mediumFont }]}>
+      <View style={styles.derbyInner}>
+        <View style={styles.derbyTopRow}>
+          <Text style={[styles.derbyTimeText, { fontFamily: mediumFont }]} numberOfLines={1}>
             {match.timeLabel}
           </Text>
+          {match.badgeText ? (
+            <View style={styles.derbyBadgePill}>
+              <Text style={[styles.derbyBadgeText, { fontFamily: boldFont }]} numberOfLines={1}>
+                {match.badgeText}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.teamsRow}>
+          <View style={styles.teamCol}>
+            <CrestBubble uri={match.awayLogo} />
+            <Text numberOfLines={1} style={[styles.teamName, { fontFamily: boldFont }]}>
+              {match.awayName}
+            </Text>
+          </View>
+
+          <View style={styles.vsBadge}>
+            <Text style={[styles.vsText, { fontFamily: boldFont }]}>VS</Text>
+          </View>
+
+          <View style={styles.teamCol}>
+            <CrestBubble uri={match.homeLogo} />
+            <Text numberOfLines={1} style={[styles.teamName, { fontFamily: boldFont }]}>
+              {match.homeName}
+            </Text>
+          </View>
         </View>
 
         <TouchableOpacity
-          activeOpacity={0.85}
+          activeOpacity={0.88}
           onPress={() => onPressBid(match)}
           accessibilityRole="button"
           accessibilityLabel={`${bidLabel} ${match.homeName} vs ${match.awayName}`}
-          style={styles.bidButton}
         >
-          <Text style={[styles.bidButtonText, { fontFamily: boldFont }]}>{bidLabel}</Text>
-          <View style={styles.gavelWrap}>
-            <MaterialCommunityIcons name="gavel" size={20} color="#FFFFFF" />
-          </View>
+          <LinearGradient
+            colors={PURPLE_GRADIENT}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.bidButton}
+          >
+            <Text style={[styles.bidButtonText, { fontFamily: boldFont }]}>{bidLabel}</Text>
+            <View style={styles.gavelWrap}>
+              <MaterialCommunityIcons name="gavel" size={19} color="#FFFFFF" />
+            </View>
+          </LinearGradient>
         </TouchableOpacity>
-      </LinearGradient>
+      </View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
+  /* ───────── Legends (hero-style featured cards) ───────── */
   legendsCardWrap: {
-    borderRadius: 20,
+    borderRadius: 22,
     overflow: 'hidden',
     width: '100%',
-    borderWidth: 1.5,
-    borderColor: 'rgba(253, 224, 71, 0.65)',
+    minHeight: 188,
+    borderWidth: 1.2,
+    borderColor: 'rgba(253, 224, 71, 0.55)',
+    backgroundColor: '#1B0B3F',
     shadowColor: '#4C1D95',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 5,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.32,
+    shadowRadius: 14,
+    elevation: 7,
   },
-  legendsCardInner: {
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    gap: 11,
-    width: '100%',
+  legendsInner: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 14,
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  legendsHeaderRow: {
+  legendsTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
   },
-  legendsIconCircle: {
+  legendsIconRing: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: 'rgba(15, 10, 34, 0.55)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(254, 240, 138, 0.78)',
+    padding: 1.8,
+  },
+  legendsIconCore: {
+    flex: 1,
+    borderRadius: 22,
+    backgroundColor: 'rgba(22, 10, 48, 0.92)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  legendsMetaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(12, 6, 28, 0.62)',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: 'rgba(253, 224, 71, 0.42)',
+    maxWidth: '72%',
+  },
+  legendsMetaText: {
+    color: '#FDE68A',
+    fontSize: 11,
+    fontWeight: '700',
+  },
   legendsCopy: {
-    flex: 1,
     alignItems: 'flex-end',
     gap: 3,
   },
   legendsTitle: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 21,
+    lineHeight: 28,
     fontWeight: '800',
     textAlign: 'right',
-    textShadowColor: 'rgba(0, 0, 0, 0.65)',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
     textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 4,
+    textShadowRadius: 6,
   },
   legendsSubtitle: {
-    color: 'rgba(248, 250, 252, 0.92)',
-    fontSize: 12,
-    lineHeight: 17,
+    color: 'rgba(241, 236, 255, 0.9)',
+    fontSize: 12.5,
+    lineHeight: 18,
     textAlign: 'right',
-  },
-  legendsMetaPill: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(10, 5, 24, 0.62)',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderWidth: 1,
-    borderColor: 'rgba(254, 240, 138, 0.48)',
-  },
-  legendsMetaText: {
-    color: '#FEF08A',
-    fontSize: 11,
-    fontWeight: '700',
   },
   legendsBidButton: {
     width: '100%',
-    height: 44,
-    borderRadius: 13,
-    backgroundColor: '#FDE047',
+    height: 46,
+    borderRadius: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
+    shadowColor: '#F59E0B',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.4,
+    shadowRadius: 8,
+    elevation: 4,
   },
   legendsBidText: {
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '800',
     color: '#2E1065',
   },
+
+  /* ───────── Derby cards (compact, crest-focused) ───────── */
   derbyCardWrap: {
-    borderRadius: 18,
+    borderRadius: 20,
     overflow: 'hidden',
     width: '100%',
     borderWidth: 1,
-    borderColor: 'rgba(196, 181, 253, 0.4)',
+    borderColor: 'rgba(196, 181, 253, 0.35)',
+    backgroundColor: '#1B0B3F',
     shadowColor: '#3B0764',
-    shadowOffset: { width: 0, height: 3 },
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.28,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowRadius: 10,
+    elevation: 5,
   },
-  derbyCardInner: {
+  derbyInner: {
     paddingHorizontal: 16,
-    paddingVertical: 14,
-    gap: 10,
-    width: '100%',
+    paddingTop: 12,
+    paddingBottom: 14,
+    gap: 12,
+  },
+  derbyTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
   },
   derbyBadgePill: {
-    alignSelf: 'center',
-    backgroundColor: 'rgba(15, 10, 34, 0.68)',
+    backgroundColor: 'rgba(15, 10, 34, 0.62)',
     borderWidth: 1,
-    borderColor: 'rgba(216, 180, 254, 0.5)',
+    borderColor: 'rgba(216, 180, 254, 0.45)',
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    maxWidth: '62%',
   },
   derbyBadgeText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
   },
-  matchMeta: {
-    width: '100%',
-    alignItems: 'center',
-    gap: 6,
+  derbyTimeText: {
+    flexShrink: 1,
+    fontSize: 11,
+    color: 'rgba(226, 217, 245, 0.85)',
   },
   teamsRow: {
     width: '100%',
@@ -324,72 +367,66 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  leftTeam: {
+  teamCol: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
-  rightTeam: {
+  crestRing: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    padding: 2,
+    backgroundColor: 'rgba(253, 224, 71, 0.85)',
+  },
+  crestBubble: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  crestBadgeCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderRadius: 26,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 4,
   },
   clubCrest: {
-    width: 26,
-    height: 26,
+    width: 36,
+    height: 36,
   },
   crestFallback: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: '#E9D5FF',
   },
   teamName: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '800',
     color: '#FFFFFF',
-    flexShrink: 1,
-    textShadowColor: 'rgba(0, 0, 0, 0.65)',
+    textAlign: 'center',
+    textShadowColor: 'rgba(0, 0, 0, 0.7)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
   vsBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: 'rgba(106, 43, 217, 0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(233, 213, 255, 0.5)',
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(106, 43, 217, 0.85)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(253, 224, 71, 0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginHorizontal: 6,
   },
   vsText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: '#FEF08A',
-  },
-  timeText: {
-    fontSize: 11,
-    color: 'rgba(226, 217, 245, 0.88)',
+    fontWeight: '900',
+    color: '#FDE68A',
   },
   bidButton: {
     width: '100%',
     height: 44,
-    borderRadius: 13,
-    backgroundColor: '#6A2BD9',
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(216, 180, 254, 0.45)',
+    borderColor: 'rgba(216, 180, 254, 0.5)',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

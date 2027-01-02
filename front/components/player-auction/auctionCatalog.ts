@@ -4,6 +4,13 @@ import { ARAB_LEGENDS_POOL, WORLD_LEGENDS_POOL } from './auctionLegendsData';
 
 export { ARAB_LEGENDS_POOL, WORLD_LEGENDS_POOL };
 
+/**
+ * "Today's featured matches" rail (3 popular fixtures) on the auction home screen.
+ * The UI is built and ready — flip this flag to `true` when the feature goes live.
+ */
+export const SHOW_TODAY_FEATURED_MATCHES = false;
+export const TODAY_FEATURED_MATCHES_LIMIT = 3;
+
 const MODE_BANNERS = {
   worldLegends: require('../../assets/images/auction/modes/world-legends.jpg'),
   arabLegends: require('../../assets/images/auction/modes/arab-legends.jpg'),
